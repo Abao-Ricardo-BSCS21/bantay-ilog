@@ -68,9 +68,9 @@ Dry-run logs the `sendMessage` payload and stores alert rows with
 
 ## Message contents
 
-Each alert includes an emoji for the level, device name, water level (cm),
-threshold, ultrasonic distance to surface, time in **Asia/Manila (PHT)**, and a
-dashboard link when `APP_URL` is set.
+Each **threshold alert** includes an emoji for the level, device name, water
+level (cm), threshold, ultrasonic distance to surface, time in
+**Asia/Manila (PHT)**, and a dashboard link when `APP_URL` is set.
 
 | Level | Emoji |
 | --- | --- |
@@ -79,3 +79,33 @@ dashboard link when `APP_URL` is set.
 | Warning Level 3 | 🟧 |
 | Critical | 🔴 |
 | All clear | ✅ |
+
+## Periodic status updates (Telegram only)
+
+In addition to threshold alerts, the server can send compact **status updates**
+on a timer when readings arrive. These are **Telegram only** (never Semaphore
+SMS or WhatsApp), do **not** create Alert history rows, and do **not** affect
+alert cooldowns.
+
+| Setting | Default | Where |
+| --- | --- | --- |
+| `TELEGRAM_STATUS_UPDATES` | `true` | Env global kill-switch (`false` disables) |
+| `statusUpdatesEnabled` | `true` | Per device (Settings) |
+| `statusUpdateIntervalMinutes` | `1` (min 1, max 1440) | Per device |
+| `statusUpdateMinLevel` | `NORMAL` (always) | Per device — or only W1+ / W2+ / W3+ / Critical |
+
+Behavior:
+
+- On each `POST /api/readings`, if updates are enabled and the last update for
+  that device was ≥ interval ago, send one status message (atomic claim so
+  concurrent readings cannot double-send).
+- Message: level emoji/label, water cm, change vs ~1 min (⬆️ / ⬇️ / ➡️ + delta),
+  distance, Asia/Manila time, device name.
+- `disable_notification=true` for **Normal** (silent); audible for W1+.
+- Respects `TELEGRAM_DRY_RUN` (same as alerts).
+- If no reading arrives for the device’s `offlineMinutes`, send one **device
+  offline** Telegram notice; when a reading returns, one **back online** notice.
+  No periodic updates while offline (they are reading-driven). Offline scans
+  also run on dashboard poll / SSE.
+
+Threshold alerts (W1/W2/W3/Critical/All clear) continue to fire independently.

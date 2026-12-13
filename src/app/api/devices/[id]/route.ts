@@ -34,6 +34,9 @@ export async function PATCH(req: Request, { params }: Params) {
         warning3Cm: device.warning3Cm,
         criticalCm: device.criticalCm,
         offlineMinutes: device.offlineMinutes,
+        statusUpdatesEnabled: device.statusUpdatesEnabled,
+        statusUpdateIntervalMinutes: device.statusUpdateIntervalMinutes,
+        statusUpdateMinLevel: device.statusUpdateMinLevel,
         active: device.active,
       },
     });

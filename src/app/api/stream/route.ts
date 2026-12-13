@@ -1,3 +1,4 @@
+import { checkAndNotifyOfflineDevices } from "@/lib/alerts/status-updates";
 import { requireAdminSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { deviceOnlineStatus, readingStatus } from "@/lib/readings";
@@ -50,6 +51,9 @@ export async function GET(req: Request) {
             where: { deviceId: device.id },
             orderBy: { recordedAt: "desc" },
           });
+          void checkAndNotifyOfflineDevices().catch((err) =>
+            console.error("[telegram:status] offline scan error", err),
+          );
           const payload = {
             deviceId: device.deviceId,
             name: device.name,

@@ -36,7 +36,8 @@ flowchart LR
 - **Device ingest** — `POST /api/readings` with `X-Device-Key` (ESP32 / A7670C AT+HTTP or Wi‑Fi)
 - **Live dashboard** — gauge, Normal / Warning Level 1–3 / Critical status, online/offline, battery & signal, 24h / 7d trend chart, ~8s poll + SSE
 - **Server alerts** — upward steps (including jumps straight to a higher level), per-device+level cooldown, optional `ALL_CLEAR`; Telegram + Semaphore SMS by default, WhatsApp optional; history stores **per-channel** delivery
-- **Settings** — `warning1Cm < warning2Cm < warning3Cm < criticalCm`, recipients (SMS / WhatsApp toggles), channel status (no secrets) + **Send test alert** per channel, device API keys
+- **Periodic Telegram status** — compact water-level updates on a per-device interval (Telegram only; never SMS/WhatsApp); silent for Normal; offline / back-online notices; does not flood Alert history or touch alert cooldowns
+- **Settings** — `warning1Cm < warning2Cm < warning3Cm < criticalCm`, status-update interval / min level, recipients (SMS / WhatsApp toggles), channel status (no secrets) + **Send test alert** per channel, device API keys
 - **Device config sync** — `GET /api/config` (`smsEnabled=false` unless `DEVICE_SMS_INGEST=true`)
 - **Admin login** — single user from `ADMIN_*` env vars
 - **Legacy device SMS** — modem `POST /api/alerts` is off unless `DEVICE_SMS_INGEST=true`. `ALERT_CHANNELS=sms` means **Semaphore**, not the ESP32.
@@ -175,6 +176,7 @@ WhatsApp remains available — add `whatsapp` to `ALERT_CHANNELS` and follow [do
 | `TELEGRAM_BOT_TOKEN` | for live TG | Bot token from @BotFather |
 | `TELEGRAM_CHAT_IDS` | for live TG | Comma-separated chat ids (users or groups) |
 | `TELEGRAM_DRY_RUN` | no | `true` — log payload, record SENT with dry-run id |
+| `TELEGRAM_STATUS_UPDATES` | no | `true` (default) — periodic Telegram status; set `false` to disable globally |
 | `SEMAPHORE_API_KEY` | for live SMS | Semaphore dashboard API key |
 | `SEMAPHORE_SENDER_NAME` | no | Approved sender name; omitted when empty |
 | `SEMAPHORE_DRY_RUN` | no | `true` — log payload, record SENT with dry-run id |
@@ -229,13 +231,13 @@ curl -sS -X POST http://localhost:3000/api/readings \
 
 | Model | Role |
 | --- | --- |
-| `devices` | `deviceId`, name, location, API key hash/prefix, `mountingHeightCm`, `warning1Cm`, `warning2Cm`, `warning3Cm`, `criticalCm`, `offlineMinutes` |
+| `devices` | `deviceId`, name, location, API key hash/prefix, `mountingHeightCm`, `warning1Cm`–`warning3Cm`, `criticalCm`, `offlineMinutes`, `statusUpdatesEnabled`, `statusUpdateIntervalMinutes`, `statusUpdateMinLevel`, `lastStatusUpdateAt`, `offlineNotified` |
 | `readings` | `distanceCm`, `waterLevelCm`, `batteryV`, `signalRssi`, `recordedAt` |
 | `recipients` | `phoneNumber` (`+63…`), label, `whatsappEnabled`, `smsEnabled` |
 | `alerts` | level, `thresholdType` (WARNING_1 / WARNING_2 / WARNING_3 / CRITICAL / ALL_CLEAR), `channel` (TELEGRAM / SMS / WHATSAPP), status, `providerMessageId`, `requestPayload` |
 | `app_settings` | extensible JSON blob |
 
-Migrations live in `prisma/migrations/` (includes `20261213200000_warning_levels_telegram_sms`).
+Migrations live in `prisma/migrations/` (includes `20261213200000_warning_levels_telegram_sms` and `20261213214500_telegram_status_updates`).
 
 ## Project structure
 

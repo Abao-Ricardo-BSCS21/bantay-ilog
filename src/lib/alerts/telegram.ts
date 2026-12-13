@@ -71,26 +71,44 @@ export function describeTelegramConfig() {
   };
 }
 
+export type TelegramMessageOptions = {
+  /** Silent push (no sound/vibration). Used for NORMAL periodic status. */
+  disableNotification?: boolean;
+  disableWebPagePreview?: boolean;
+};
+
 export function buildTelegramPayload(
   chatId: string,
   params: AlertMessageParams,
+  options?: TelegramMessageOptions,
+) {
+  return buildTelegramTextPayload(chatId, buildTelegramAlert(params), options);
+}
+
+export function buildTelegramTextPayload(
+  chatId: string,
+  text: string,
+  options?: TelegramMessageOptions,
 ) {
   return {
     chat_id: chatId,
-    text: buildTelegramAlert(params),
-    disable_web_page_preview: false,
+    text,
+    disable_web_page_preview: options?.disableWebPagePreview ?? false,
+    ...(options?.disableNotification ? { disable_notification: true } : {}),
   };
 }
 
 /**
- * Send (or dry-run) a Telegram message. Never throws for missing credentials.
+ * Low-level send (or dry-run). Used by threshold alerts and periodic status.
+ * Never throws for missing credentials.
  */
-export async function sendTelegramAlert(
+export async function sendTelegramMessage(
   chatId: string,
-  params: AlertMessageParams,
+  text: string,
+  options?: TelegramMessageOptions,
 ): Promise<TelegramSendResult> {
   const cfg = getTelegramRuntimeConfig();
-  const payload = buildTelegramPayload(chatId, params);
+  const payload = buildTelegramTextPayload(chatId, text, options);
 
   if (cfg.dryRun) {
     const providerMessageId = `dry-run-tg-${Date.now()}`;
@@ -148,4 +166,15 @@ export async function sendTelegramAlert(
     console.error("[telegram] send error", errorMessage);
     return { ok: false, status: "FAILED", errorMessage, payload };
   }
+}
+
+/**
+ * Send (or dry-run) a threshold alert Telegram message.
+ */
+export async function sendTelegramAlert(
+  chatId: string,
+  params: AlertMessageParams,
+  options?: TelegramMessageOptions,
+): Promise<TelegramSendResult> {
+  return sendTelegramMessage(chatId, buildTelegramAlert(params), options);
 }
