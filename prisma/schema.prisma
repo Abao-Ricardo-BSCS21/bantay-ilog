@@ -1,0 +1,115 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+model Device {
+  id               String     @id @default(cuid())
+  deviceId         String     @unique
+  name             String
+  location         String?
+  apiKeyHash       String
+  apiKeyPrefix     String
+  mountingHeightCm Float      @default(400)
+  warningCm        Float      @default(250)
+  criticalCm       Float      @default(320)
+  offlineMinutes   Int        @default(15)
+  active           Boolean    @default(true)
+  createdAt        DateTime   @default(now())
+  updatedAt        DateTime   @updatedAt
+  readings         Reading[]
+  alerts           Alert[]
+
+  @@map("devices")
+}
+
+model Reading {
+  id           String   @id @default(cuid())
+  deviceId     String
+  distanceCm   Float
+  waterLevelCm Float
+  batteryV     Float?
+  signalRssi   Int?
+  recordedAt   DateTime
+  createdAt    DateTime @default(now())
+  device       Device   @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+
+  @@index([deviceId, recordedAt])
+  @@index([recordedAt])
+  @@map("readings")
+}
+
+model Recipient {
+  id              String   @id @default(cuid())
+  phoneNumber     String   @unique
+  label           String?
+  active          Boolean  @default(true)
+  /// Receive server-side WhatsApp alerts (default on)
+  whatsappEnabled Boolean  @default(true)
+  /// Legacy device SMS path (default off — server WhatsApp is preferred)
+  smsEnabled      Boolean  @default(false)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@map("recipients")
+}
+
+model Alert {
+  id                String         @id @default(cuid())
+  deviceId          String?
+  waterLevelCm      Float
+  thresholdType     ThresholdType
+  thresholdCm       Float
+  recipientPhone    String
+  status            AlertStatus    @default(RECORDED)
+  source            AlertSource    @default(SERVER)
+  channel           AlertChannel   @default(WHATSAPP)
+  message           String?        @db.VarChar(320)
+  /// Graph API wamid or dry-run id
+  providerMessageId String?
+  errorMessage      String?        @db.VarChar(500)
+  /// JSON payload that was (or would be) sent — useful for dry-run demos
+  requestPayload    String?        @db.Text
+  createdAt         DateTime       @default(now())
+  device            Device?        @relation(fields: [deviceId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([deviceId, createdAt])
+  @@index([channel, createdAt])
+  @@map("alerts")
+}
+
+model AppSetting {
+  id    String @id @default("global")
+  /// JSON blob for future modular settings without schema churn
+  value Json
+
+  @@map("app_settings")
+}
+
+enum ThresholdType {
+  WARNING
+  CRITICAL
+  ALL_CLEAR
+}
+
+enum AlertStatus {
+  RECORDED
+  SENT
+  FAILED
+  SKIPPED
+}
+
+enum AlertSource {
+  DEVICE
+  SERVER
+}
+
+enum AlertChannel {
+  SMS
+  WHATSAPP
+}
