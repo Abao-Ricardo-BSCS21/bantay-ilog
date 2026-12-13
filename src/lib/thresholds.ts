@@ -1,32 +1,49 @@
-export type LevelStatus = "NORMAL" | "NEAR_WARNING" | "WARNING" | "CRITICAL";
+export type LevelStatus =
+  | "NORMAL"
+  | "WARNING_1"
+  | "WARNING_2"
+  | "WARNING_3"
+  | "CRITICAL";
 
 export type ThresholdFields = {
-  warningCm: number;
+  warning1Cm: number;
+  warning2Cm: number;
+  warning3Cm: number;
   criticalCm: number;
-  nearWarningCm?: number | null;
 };
 
-/** 80% of warning when nearWarningCm is unset. */
-export function effectiveNearWarningCm(
+/** Defaults used when creating a device (aligned with migration backfill). */
+export const DEFAULT_THRESHOLDS: ThresholdFields = {
+  warning1Cm: 200,
+  warning2Cm: 250,
+  warning3Cm: 285,
+  criticalCm: 320,
+};
+
+/**
+ * Derive leveled thresholds from a legacy warningCm / criticalCm pair.
+ * warning1 = 80% of warning, warning2 = warning, warning3 = midpoint.
+ */
+export function deriveThresholdsFromLegacy(
   warningCm: number,
-  nearWarningCm?: number | null,
-): number {
-  if (nearWarningCm != null && Number.isFinite(nearWarningCm)) {
-    return nearWarningCm;
-  }
-  return Math.round(warningCm * 0.8 * 10) / 10;
+  criticalCm: number,
+): ThresholdFields {
+  return {
+    warning1Cm: Math.round(warningCm * 0.8 * 10) / 10,
+    warning2Cm: warningCm,
+    warning3Cm: Math.round(((warningCm + criticalCm) / 2) * 10) / 10,
+    criticalCm,
+  };
 }
 
 export function statusForLevel(
   waterLevelCm: number,
-  warningCm: number,
-  criticalCm: number,
-  nearWarningCm?: number | null,
+  thresholds: ThresholdFields,
 ): LevelStatus {
-  if (waterLevelCm >= criticalCm) return "CRITICAL";
-  if (waterLevelCm >= warningCm) return "WARNING";
-  const near = effectiveNearWarningCm(warningCm, nearWarningCm);
-  if (waterLevelCm >= near) return "NEAR_WARNING";
+  if (waterLevelCm >= thresholds.criticalCm) return "CRITICAL";
+  if (waterLevelCm >= thresholds.warning3Cm) return "WARNING_3";
+  if (waterLevelCm >= thresholds.warning2Cm) return "WARNING_2";
+  if (waterLevelCm >= thresholds.warning1Cm) return "WARNING_1";
   return "NORMAL";
 }
 
@@ -34,9 +51,11 @@ export function statusColor(status: LevelStatus | "ALL_CLEAR"): string {
   switch (status) {
     case "CRITICAL":
       return "#c23b22";
-    case "WARNING":
+    case "WARNING_3":
+      return "#e07830";
+    case "WARNING_2":
       return "#c9851a";
-    case "NEAR_WARNING":
+    case "WARNING_1":
       return "#d4c84a";
     default:
       return "#1f7a5c";
@@ -46,10 +65,12 @@ export function statusColor(status: LevelStatus | "ALL_CLEAR"): string {
 /** Human-readable label for dashboard / badges. */
 export function statusLabel(status: string): string {
   switch (status) {
-    case "NEAR_WARNING":
-      return "Near warning";
-    case "WARNING":
-      return "Warning";
+    case "WARNING_1":
+      return "Warning Level 1";
+    case "WARNING_2":
+      return "Warning Level 2";
+    case "WARNING_3":
+      return "Warning Level 3";
     case "CRITICAL":
       return "Critical";
     case "ALL_CLEAR":
@@ -66,12 +87,19 @@ export function statusLabel(status: string): string {
 }
 
 export function validateThresholdOrder(
-  nearWarningCm: number,
-  warningCm: number,
+  warning1Cm: number,
+  warning2Cm: number,
+  warning3Cm: number,
   criticalCm: number,
 ): string | null {
-  if (!(nearWarningCm < warningCm && warningCm < criticalCm)) {
-    return "nearWarningCm must be less than warningCm, which must be less than criticalCm";
+  if (
+    !(
+      warning1Cm < warning2Cm &&
+      warning2Cm < warning3Cm &&
+      warning3Cm < criticalCm
+    )
+  ) {
+    return "warning1Cm < warning2Cm < warning3Cm < criticalCm is required";
   }
   return null;
 }
@@ -81,4 +109,15 @@ export function waterLevelFromDistance(
   mountingHeightCm: number,
 ): number {
   return Math.max(0, mountingHeightCm - distanceCm);
+}
+
+export function deviceThresholds(
+  device: ThresholdFields,
+): ThresholdFields {
+  return {
+    warning1Cm: device.warning1Cm,
+    warning2Cm: device.warning2Cm,
+    warning3Cm: device.warning3Cm,
+    criticalCm: device.criticalCm,
+  };
 }

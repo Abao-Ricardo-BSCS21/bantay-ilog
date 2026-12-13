@@ -9,8 +9,9 @@ type Device = {
   location: string | null;
   apiKeyPrefix: string;
   mountingHeightCm: number;
-  nearWarningCm: number;
-  warningCm: number;
+  warning1Cm: number;
+  warning2Cm: number;
+  warning3Cm: number;
   criticalCm: number;
   offlineMinutes: number;
   active: boolean;
@@ -101,22 +102,21 @@ export function SettingsClient() {
   async function saveDevice(device: Device, e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = new FormData(e.currentTarget);
-    const nearRaw = String(form.get("nearWarningCm") ?? "").trim();
-    const warningCm = Number(form.get("warningCm"));
+    const warning1Cm = Number(form.get("warning1Cm"));
+    const warning2Cm = Number(form.get("warning2Cm"));
+    const warning3Cm = Number(form.get("warning3Cm"));
     const criticalCm = Number(form.get("criticalCm"));
-    const nearWarningCm = nearRaw === "" ? null : Number(nearRaw);
 
     if (
-      nearWarningCm != null &&
-      !(nearWarningCm < warningCm && warningCm < criticalCm)
+      !(
+        warning1Cm < warning2Cm &&
+        warning2Cm < warning3Cm &&
+        warning3Cm < criticalCm
+      )
     ) {
       setMessage(
-        "nearWarningCm must be less than warningCm, which must be less than criticalCm",
+        "warning1Cm < warning2Cm < warning3Cm < criticalCm is required",
       );
-      return;
-    }
-    if (!(warningCm < criticalCm)) {
-      setMessage("warningCm must be less than criticalCm");
       return;
     }
 
@@ -127,8 +127,9 @@ export function SettingsClient() {
         name: String(form.get("name") || device.name),
         location: String(form.get("location") || "") || null,
         mountingHeightCm: Number(form.get("mountingHeightCm")),
-        nearWarningCm,
-        warningCm,
+        warning1Cm,
+        warning2Cm,
+        warning3Cm,
         criticalCm,
         offlineMinutes: Number(form.get("offlineMinutes")),
       }),
@@ -271,8 +272,8 @@ export function SettingsClient() {
       ) : null}
 
       {newKey ? (
-        <div className="panel border-[var(--warning)]/40 bg-[rgba(224,162,58,0.08)] p-4">
-          <div className="text-sm uppercase tracking-wider text-[var(--warning)]">
+        <div className="panel border-[var(--warning-2)]/40 bg-[rgba(224,162,58,0.08)] p-4">
+          <div className="text-sm uppercase tracking-wider text-[var(--warning-2)]">
             One-time API key
           </div>
           <code className="mt-2 block break-all font-mono text-sm">{newKey}</code>
@@ -399,19 +400,25 @@ export function SettingsClient() {
               defaultValue={String(device.offlineMinutes)}
             />
             <Field
-              label="Near-warning threshold (cm)"
-              name="nearWarningCm"
+              label="Warning Level 1 (cm)"
+              name="warning1Cm"
               type="number"
               step="0.1"
-              defaultValue={String(device.nearWarningCm)}
-              hint="Amber band. Leave blank to use 80% of warning."
+              defaultValue={String(device.warning1Cm)}
             />
             <Field
-              label="Warning threshold (cm)"
-              name="warningCm"
+              label="Warning Level 2 (cm)"
+              name="warning2Cm"
               type="number"
               step="0.1"
-              defaultValue={String(device.warningCm)}
+              defaultValue={String(device.warning2Cm)}
+            />
+            <Field
+              label="Warning Level 3 (cm)"
+              name="warning3Cm"
+              type="number"
+              step="0.1"
+              defaultValue={String(device.warning3Cm)}
             />
             <Field
               label="Critical threshold (cm)"
@@ -421,7 +428,7 @@ export function SettingsClient() {
               defaultValue={String(device.criticalCm)}
             />
             <p className="sm:col-span-2 text-xs text-[var(--text-muted)]">
-              Order required: near warning &lt; warning &lt; critical.
+              Order required: Warning L1 &lt; L2 &lt; L3 &lt; Critical.
             </p>
             <div className="sm:col-span-2 flex flex-wrap gap-2">
               <button type="submit" className="btn btn-primary">
@@ -619,7 +626,7 @@ function ChannelCard({
           className={`rounded-full border px-3 py-1 text-xs font-semibold ${
             ok
               ? "border-[var(--normal)]/40 text-[var(--normal)]"
-              : "border-[var(--warning)]/40 text-[var(--warning)]"
+              : "border-[var(--warning-2)]/40 text-[var(--warning-2)]"
           }`}
         >
           {label}

@@ -3,7 +3,6 @@ import { requireAdminSession } from "@/lib/auth";
 import { handleRouteError, jsonError, jsonOk } from "@/lib/http";
 import { prisma } from "@/lib/prisma";
 import { deviceOnlineStatus } from "@/lib/readings";
-import { effectiveNearWarningCm } from "@/lib/thresholds";
 import { deviceCreateSchema, resolvedThresholds } from "@/lib/validators";
 
 export async function GET() {
@@ -29,8 +28,9 @@ export async function GET() {
           location: d.location,
           apiKeyPrefix: d.apiKeyPrefix,
           mountingHeightCm: d.mountingHeightCm,
-          nearWarningCm: effectiveNearWarningCm(d.warningCm, d.nearWarningCm),
-          warningCm: d.warningCm,
+          warning1Cm: d.warning1Cm,
+          warning2Cm: d.warning2Cm,
+          warning3Cm: d.warning3Cm,
           criticalCm: d.criticalCm,
           offlineMinutes: d.offlineMinutes,
           active: d.active,
@@ -53,11 +53,6 @@ export async function POST(req: Request) {
     const thresholds = resolvedThresholds(body);
     if (thresholds.error) return jsonError(thresholds.error);
 
-    const warningCm = thresholds.warningCm;
-    const nearWarningCm =
-      thresholds.nearWarningCm ??
-      effectiveNearWarningCm(warningCm, null);
-
     const device = await prisma.device.create({
       data: {
         deviceId: body.deviceId,
@@ -66,8 +61,9 @@ export async function POST(req: Request) {
         apiKeyHash: key.hash,
         apiKeyPrefix: key.prefix,
         mountingHeightCm: body.mountingHeightCm ?? 400,
-        nearWarningCm,
-        warningCm,
+        warning1Cm: thresholds.warning1Cm,
+        warning2Cm: thresholds.warning2Cm,
+        warning3Cm: thresholds.warning3Cm,
         criticalCm: thresholds.criticalCm,
         offlineMinutes: body.offlineMinutes ?? 15,
       },

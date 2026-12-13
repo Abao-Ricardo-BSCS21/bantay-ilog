@@ -1,6 +1,6 @@
 # Bantay Ilog
 
-**Bantay Ilog** is a solar-powered ESP32 river water-level monitoring system for Capiz / Roxas City, Philippines. An **HC-SR04** ultrasonic sensor measures distance to the water surface; an **A7670C** 4G LTE modem posts tiny JSON readings over HTTP. A **Next.js** dashboard shows live levels (SSE), trends, alert history, and threshold / recipient settings. Server-side alerts fire on every **upward** step (**Near warning** → **Warning** → **Critical**) via **Telegram** and **Semaphore SMS** (WhatsApp remains optional).
+**Bantay Ilog** is a solar-powered ESP32 river water-level monitoring system for Capiz / Roxas City, Philippines. An **HC-SR04** ultrasonic sensor measures distance to the water surface; an **A7670C** 4G LTE modem posts tiny JSON readings over HTTP. A **Next.js** dashboard shows live levels (SSE), trends, alert history, and threshold / recipient settings. Server-side alerts fire on every **upward** step (**Warning Level 1 → 2 → 3 → Critical**) via **Telegram** and **Semaphore SMS** (WhatsApp remains optional).
 
 ```mermaid
 flowchart LR
@@ -27,16 +27,16 @@ flowchart LR
   end
 
   Modem -->|"HTTPS JSON<br/>X-Device-Key"| API
-  TG -->|"NEAR_WARNING / WARNING / CRITICAL / ALL_CLEAR"| Chats["Telegram chats"]
+  TG -->|"W1 / W2 / W3 / CRITICAL / ALL_CLEAR"| Chats["Telegram chats"]
   SMS -->|"same events"| Recipients["Recipients +63…"]
 ```
 
 ## Features
 
 - **Device ingest** — `POST /api/readings` with `X-Device-Key` (ESP32 / A7670C AT+HTTP or Wi‑Fi)
-- **Live dashboard** — gauge, Normal / Near warning / Warning / Critical status, online/offline, battery & signal, 24h / 7d trend chart, ~8s poll + SSE
+- **Live dashboard** — gauge, Normal / Warning Level 1–3 / Critical status, online/offline, battery & signal, 24h / 7d trend chart, ~8s poll + SSE
 - **Server alerts** — upward steps (including jumps straight to a higher level), per-device+level cooldown, optional `ALL_CLEAR`; Telegram + Semaphore SMS by default, WhatsApp optional; history stores **per-channel** delivery
-- **Settings** — `nearWarningCm < warningCm < criticalCm`, recipients (SMS / WhatsApp toggles), channel status (no secrets) + **Send test alert** per channel, device API keys
+- **Settings** — `warning1Cm < warning2Cm < warning3Cm < criticalCm`, recipients (SMS / WhatsApp toggles), channel status (no secrets) + **Send test alert** per channel, device API keys
 - **Device config sync** — `GET /api/config` (`smsEnabled=false` unless `DEVICE_SMS_INGEST=true`)
 - **Admin login** — single user from `ADMIN_*` env vars
 - **Legacy device SMS** — modem `POST /api/alerts` is off unless `DEVICE_SMS_INGEST=true`. `ALERT_CHANNELS=sms` means **Semaphore**, not the ESP32.
@@ -229,13 +229,13 @@ curl -sS -X POST http://localhost:3000/api/readings \
 
 | Model | Role |
 | --- | --- |
-| `devices` | `deviceId`, name, location, API key hash/prefix, `mountingHeightCm`, `nearWarningCm` (null → 80% of warning), `warningCm`, `criticalCm`, `offlineMinutes` |
+| `devices` | `deviceId`, name, location, API key hash/prefix, `mountingHeightCm`, `warning1Cm`, `warning2Cm`, `warning3Cm`, `criticalCm`, `offlineMinutes` |
 | `readings` | `distanceCm`, `waterLevelCm`, `batteryV`, `signalRssi`, `recordedAt` |
 | `recipients` | `phoneNumber` (`+63…`), label, `whatsappEnabled`, `smsEnabled` |
-| `alerts` | level, `thresholdType` (NEAR_WARNING / WARNING / CRITICAL / ALL_CLEAR), `channel` (TELEGRAM / SMS / WHATSAPP), status, `providerMessageId`, `requestPayload` |
+| `alerts` | level, `thresholdType` (WARNING_1 / WARNING_2 / WARNING_3 / CRITICAL / ALL_CLEAR), `channel` (TELEGRAM / SMS / WHATSAPP), status, `providerMessageId`, `requestPayload` |
 | `app_settings` | extensible JSON blob |
 
-Migrations live in `prisma/migrations/` (includes `20261213200000_near_warning_telegram_sms`).
+Migrations live in `prisma/migrations/` (includes `20261213200000_warning_levels_telegram_sms`).
 
 ## Project structure
 

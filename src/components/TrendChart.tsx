@@ -19,14 +19,16 @@ type Point = {
 
 export function TrendChart({
   data,
-  nearWarningCm,
-  warningCm,
+  warning1Cm,
+  warning2Cm,
+  warning3Cm,
   criticalCm,
   range,
 }: {
   data: Point[];
-  nearWarningCm: number;
-  warningCm: number;
+  warning1Cm: number;
+  warning2Cm: number;
+  warning3Cm: number;
   criticalCm: number;
   range: "24h" | "7d";
 }) {
@@ -63,16 +65,22 @@ export function TrendChart({
             formatter={(value) => [`${Number(value).toFixed(1)} cm`, "Water level"]}
           />
           <ReferenceLine
-            y={nearWarningCm}
+            y={warning1Cm}
             stroke="#d4c84a"
             strokeDasharray="4 4"
-            label={{ value: "Near warning", fill: "#d4c84a", fontSize: 11 }}
+            label={{ value: "W1", fill: "#d4c84a", fontSize: 11 }}
           />
           <ReferenceLine
-            y={warningCm}
+            y={warning2Cm}
             stroke="#e0a23a"
             strokeDasharray="4 4"
-            label={{ value: "Warning", fill: "#e0a23a", fontSize: 11 }}
+            label={{ value: "W2", fill: "#e0a23a", fontSize: 11 }}
+          />
+          <ReferenceLine
+            y={warning3Cm}
+            stroke="#e07830"
+            strokeDasharray="4 4"
+            label={{ value: "W3", fill: "#e07830", fontSize: 11 }}
           />
           <ReferenceLine
             y={criticalCm}

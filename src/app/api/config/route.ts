@@ -7,7 +7,6 @@ import { describeSmsConfig, deviceSmsIngestEnabled } from "@/lib/alerts/sms";
 import { authenticateDevice } from "@/lib/device-auth";
 import { handleRouteError, jsonOk } from "@/lib/http";
 import { prisma } from "@/lib/prisma";
-import { effectiveNearWarningCm } from "@/lib/thresholds";
 import { NextRequest } from "next/server";
 
 /**
@@ -37,11 +36,9 @@ export async function GET(req: NextRequest) {
     return jsonOk({
       deviceId: device.deviceId,
       mountingHeightCm: device.mountingHeightCm,
-      nearWarningCm: effectiveNearWarningCm(
-        device.warningCm,
-        device.nearWarningCm,
-      ),
-      warningCm: device.warningCm,
+      warning1Cm: device.warning1Cm,
+      warning2Cm: device.warning2Cm,
+      warning3Cm: device.warning3Cm,
       criticalCm: device.criticalCm,
       offlineMinutes: device.offlineMinutes,
       // Device modem SMS ingest only — server SMS is Semaphore

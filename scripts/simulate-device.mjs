@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Simulate an ESP32 posting readings so the dashboard / WhatsApp dry-run
+ * Simulate an ESP32 posting readings so the dashboard / alert dry-run
  * path can be demoed without hardware.
  *
  * By default the device ONLY posts readings. Server sends Telegram / SMS
@@ -8,7 +8,7 @@
  *
  * Usage:
  *   DEVICE_KEY=blk_... npm run simulate
- *   SURGE=1 DEVICE_KEY=blk_... npm run simulate   # force a WARNING crossing quickly
+ *   SURGE=1 DEVICE_KEY=blk_... npm run simulate   # force a WARNING_2 crossing quickly
  */
 const BASE_URL = process.env.BASE_URL ?? "http://localhost:3000";
 const DEVICE_ID = process.env.DEVICE_ID ?? "capiz-roxas-01";
@@ -27,8 +27,9 @@ if (!DEVICE_KEY) {
 }
 
 let t = 0;
-let nearWarningCm = 200;
-let warningCm = 250;
+let warning1Cm = 200;
+let warning2Cm = 250;
+let warning3Cm = 285;
 let criticalCm = 320;
 let smsEnabled = false;
 
@@ -38,8 +39,9 @@ async function pullConfig() {
   });
   const json = await res.json();
   if (res.ok) {
-    nearWarningCm = json.nearWarningCm ?? nearWarningCm;
-    warningCm = json.warningCm ?? warningCm;
+    warning1Cm = json.warning1Cm ?? warning1Cm;
+    warning2Cm = json.warning2Cm ?? warning2Cm;
+    warning3Cm = json.warning3Cm ?? warning3Cm;
     criticalCm = json.criticalCm ?? criticalCm;
     smsEnabled = Boolean(json.smsEnabled);
   }
@@ -90,8 +92,8 @@ async function tick() {
   t += 1;
   let waterLevelCm;
   if (SURGE && t <= 3) {
-    // Start below near-warning, then jump to WARNING to trigger server alerts
-    waterLevelCm = t === 1 ? nearWarningCm - 20 : warningCm + 5 + t;
+    // Start below W1, then jump to WARNING_2 to trigger server alerts
+    waterLevelCm = t === 1 ? warning1Cm - 20 : warning2Cm + 5 + t;
   } else {
     const wave = Math.sin(t / 6) * 20;
     const surge = t % 40 > 30 ? (t % 40 - 30) * 8 : 0;
@@ -101,7 +103,9 @@ async function tick() {
 }
 
 console.log(`Simulating ${DEVICE_ID} → ${BASE_URL} every ${INTERVAL_MS}ms`);
-if (SURGE) console.log("SURGE mode: will cross warning threshold quickly");
+if (SURGE) console.log("SURGE mode: will cross warning level 2 quickly");
+void criticalCm;
+void warning3Cm;
 await pullConfig();
 await tick();
 setInterval(() => {

@@ -64,16 +64,16 @@ export async function POST(req: Request) {
       orderBy: { createdAt: "asc" },
     });
 
-    const warningCm = device?.warningCm ?? 250;
+    const warning2Cm = device?.warning2Cm ?? 250;
     const params: AlertMessageParams = {
       deviceName: device?.name ?? "Bantay Ilog test",
-      waterLevelCm: warningCm,
-      status: "WARNING",
-      thresholdCm: warningCm,
+      waterLevelCm: warning2Cm,
+      status: "WARNING_2",
+      thresholdCm: warning2Cm,
       recordedAt: new Date(),
       location: device?.location ?? "Capiz / Roxas",
       distanceCm: device
-        ? Math.max(0, device.mountingHeightCm - warningCm)
+        ? Math.max(0, device.mountingHeightCm - warning2Cm)
         : 150,
     };
 
@@ -93,7 +93,7 @@ export async function POST(req: Request) {
         results.push(
           await persistTest({
             deviceId: device?.id,
-            waterLevelCm: warningCm,
+            waterLevelCm: warning2Cm,
             recipient: chatId,
             channel: "TELEGRAM",
             result,
@@ -122,7 +122,7 @@ export async function POST(req: Request) {
       return jsonOk(
         await persistTest({
           deviceId: device?.id,
-          waterLevelCm: warningCm,
+          waterLevelCm: warning2Cm,
           recipient: phone,
           channel: "SMS",
           result,
@@ -141,7 +141,7 @@ export async function POST(req: Request) {
     return jsonOk(
       await persistTest({
         deviceId: device?.id,
-        waterLevelCm: warningCm,
+        waterLevelCm: warning2Cm,
         recipient: phone,
         channel: "WHATSAPP",
         result,
@@ -165,7 +165,7 @@ async function persistTest(args: {
     data: {
       deviceId: args.deviceId,
       waterLevelCm: args.waterLevelCm,
-      thresholdType: "WARNING",
+      thresholdType: "WARNING_2",
       thresholdCm: args.waterLevelCm,
       recipientPhone: args.recipient,
       status: args.result.status,

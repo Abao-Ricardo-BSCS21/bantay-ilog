@@ -36,7 +36,7 @@ AT+HTTPTERM
 waterLevelCm = mountingHeightCm - distanceCm
 ```
 
-Pull `mountingHeightCm`, `nearWarningCm`, `warningCm`, `criticalCm` from `GET /api/config` with the same `X-Device-Key`. Recipient SMS lists are empty when `smsEnabled` is false.
+Pull `mountingHeightCm`, `warning1Cm`, `warning2Cm`, `warning3Cm`, `criticalCm` from `GET /api/config` with the same `X-Device-Key`. Recipient SMS lists are empty when `smsEnabled` is false.
 
 ## Legacy device SMS (optional)
 

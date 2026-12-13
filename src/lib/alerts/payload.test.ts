@@ -10,12 +10,14 @@ import {
   buildWhatsAppTextPayload,
   eventHeadline,
   formatManilaDateTime,
+  smsEventLabel,
   statusEmoji,
 } from "./payload";
 import { toSemaphoreNumber } from "./semaphore";
 import { detectAlertEvent } from "./transitions";
 import {
-  effectiveNearWarningCm,
+  DEFAULT_THRESHOLDS,
+  deriveThresholdsFromLegacy,
   statusForLevel,
   statusLabel,
   validateThresholdOrder,
@@ -24,7 +26,7 @@ import {
 const params = {
   deviceName: "Roxas River Gauge",
   waterLevelCm: 255.5,
-  status: "WARNING" as const,
+  status: "WARNING_2" as const,
   thresholdCm: 250,
   recordedAt: new Date("2026-12-13T05:00:00.000Z"),
   location: "Panay River, Roxas City, Capiz",
@@ -35,7 +37,7 @@ const params = {
 describe("WhatsApp payload builder", () => {
   it("builds plain text with device, level, status, time", () => {
     const text = buildPlainTextAlert(params);
-    assert.match(text, /WARNING/);
+    assert.match(text, /WARNING LEVEL 2/);
     assert.match(text, /Roxas River Gauge/);
     assert.match(text, /255\.5 cm/);
     assert.match(text, /250 cm/);
@@ -47,7 +49,7 @@ describe("WhatsApp payload builder", () => {
     assert.equal(body.length, 4);
     assert.equal(body[0].text, "Roxas River Gauge");
     assert.equal(body[1].text, "255.5");
-    assert.equal(body[2].text, "WARNING");
+    assert.equal(body[2].text, "WARNING LEVEL 2");
     assert.equal(body[3].text, "2026-12-13 05:00:00 UTC");
   });
 
@@ -83,12 +85,15 @@ describe("WhatsApp payload builder", () => {
     assert.match(text, /200\.0 cm/);
   });
 
-  it("maps NEAR_WARNING in template status field", () => {
-    const body = buildTemplateBodyParameters({
-      ...params,
-      status: "NEAR_WARNING",
-    });
-    assert.equal(body[2].text, "NEAR WARNING");
+  it("maps WARNING_1 / WARNING_3 in template status field", () => {
+    assert.equal(
+      buildTemplateBodyParameters({ ...params, status: "WARNING_1" })[2].text,
+      "WARNING LEVEL 1",
+    );
+    assert.equal(
+      buildTemplateBodyParameters({ ...params, status: "WARNING_3" })[2].text,
+      "WARNING LEVEL 3",
+    );
   });
 });
 
@@ -96,7 +101,7 @@ describe("Telegram payload", () => {
   it("includes emoji, device, level, threshold, distance, Manila time, dashboard", () => {
     const text = buildTelegramAlert(params);
     assert.match(text, /🟠/);
-    assert.match(text, /WARNING/);
+    assert.match(text, /WARNING LEVEL 2/);
     assert.match(text, /Roxas River Gauge/);
     assert.match(text, /255\.5 cm/);
     assert.match(text, /Threshold: 250 cm/);
@@ -105,10 +110,13 @@ describe("Telegram payload", () => {
     assert.match(text, /Dashboard: https:\/\/bantay\.example/);
   });
 
-  it("uses yellow emoji for near warning", () => {
-    const text = buildTelegramAlert({ ...params, status: "NEAR_WARNING" });
-    assert.equal(statusEmoji("NEAR_WARNING"), "🟡");
-    assert.match(text, /NEAR WARNING/);
+  it("uses level-specific emoji", () => {
+    assert.equal(statusEmoji("WARNING_1"), "🟡");
+    assert.equal(statusEmoji("WARNING_2"), "🟠");
+    assert.equal(statusEmoji("WARNING_3"), "🟧");
+    assert.equal(statusEmoji("CRITICAL"), "🔴");
+    const text = buildTelegramAlert({ ...params, status: "WARNING_1" });
+    assert.match(text, /WARNING LEVEL 1/);
   });
 
   it("formats ALL_CLEAR without threshold line", () => {
@@ -130,8 +138,15 @@ describe("Semaphore SMS payload", () => {
     assert.ok(text.length <= 160);
     assert.equal(text.slice(0, 4).toUpperCase() === "TEST", false);
     assert.match(text, /Bantay Ilog/);
-    assert.match(text, /WARNING/);
+    assert.match(text, /W2/);
     assert.match(text, /256cm/);
+  });
+
+  it("uses compact W1/W2/W3 labels", () => {
+    assert.equal(smsEventLabel("WARNING_1"), "W1");
+    assert.equal(smsEventLabel("WARNING_2"), "W2");
+    assert.equal(smsEventLabel("WARNING_3"), "W3");
+    assert.equal(smsEventLabel("CRITICAL"), "CRITICAL");
   });
 
   it("formats Philippine numbers as 639xx", () => {
@@ -142,73 +157,85 @@ describe("Semaphore SMS payload", () => {
 });
 
 describe("detectAlertEvent", () => {
-  it("fires NEAR_WARNING on NORMAL → NEAR_WARNING", () => {
-    assert.equal(detectAlertEvent("NORMAL", "NEAR_WARNING"), "NEAR_WARNING");
+  it("fires WARNING_1 on NORMAL → WARNING_1", () => {
+    assert.equal(detectAlertEvent("NORMAL", "WARNING_1"), "WARNING_1");
   });
-  it("fires WARNING on NEAR_WARNING → WARNING", () => {
-    assert.equal(detectAlertEvent("NEAR_WARNING", "WARNING"), "WARNING");
+  it("fires WARNING_2 on WARNING_1 → WARNING_2", () => {
+    assert.equal(detectAlertEvent("WARNING_1", "WARNING_2"), "WARNING_2");
   });
-  it("fires WARNING on NORMAL → WARNING (jump)", () => {
-    assert.equal(detectAlertEvent("NORMAL", "WARNING"), "WARNING");
+  it("fires WARNING_3 on WARNING_2 → WARNING_3", () => {
+    assert.equal(detectAlertEvent("WARNING_2", "WARNING_3"), "WARNING_3");
   });
-  it("fires CRITICAL on WARNING → CRITICAL", () => {
-    assert.equal(detectAlertEvent("WARNING", "CRITICAL"), "CRITICAL");
+  it("fires WARNING_2 on NORMAL → WARNING_2 (jump)", () => {
+    assert.equal(detectAlertEvent("NORMAL", "WARNING_2"), "WARNING_2");
+  });
+  it("fires CRITICAL on WARNING_3 → CRITICAL", () => {
+    assert.equal(detectAlertEvent("WARNING_3", "CRITICAL"), "CRITICAL");
   });
   it("fires CRITICAL on NORMAL → CRITICAL (jump)", () => {
     assert.equal(detectAlertEvent("NORMAL", "CRITICAL"), "CRITICAL");
   });
-  it("fires CRITICAL on NEAR_WARNING → CRITICAL (jump)", () => {
-    assert.equal(detectAlertEvent("NEAR_WARNING", "CRITICAL"), "CRITICAL");
+  it("fires CRITICAL on WARNING_1 → CRITICAL (jump)", () => {
+    assert.equal(detectAlertEvent("WARNING_1", "CRITICAL"), "CRITICAL");
   });
-  it("fires ALL_CLEAR on WARNING → NORMAL when enabled", () => {
-    assert.equal(detectAlertEvent("WARNING", "NORMAL"), "ALL_CLEAR");
+  it("fires ALL_CLEAR on WARNING_2 → NORMAL when enabled", () => {
+    assert.equal(detectAlertEvent("WARNING_2", "NORMAL"), "ALL_CLEAR");
   });
-  it("fires ALL_CLEAR on NEAR_WARNING → NORMAL when enabled", () => {
-    assert.equal(detectAlertEvent("NEAR_WARNING", "NORMAL"), "ALL_CLEAR");
+  it("fires ALL_CLEAR on WARNING_1 → NORMAL when enabled", () => {
+    assert.equal(detectAlertEvent("WARNING_1", "NORMAL"), "ALL_CLEAR");
   });
-  it("does not fire on downward CRITICAL → WARNING", () => {
-    assert.equal(detectAlertEvent("CRITICAL", "WARNING"), null);
+  it("does not fire on downward CRITICAL → WARNING_3", () => {
+    assert.equal(detectAlertEvent("CRITICAL", "WARNING_3"), null);
   });
-  it("does not fire on downward WARNING → NEAR_WARNING", () => {
-    assert.equal(detectAlertEvent("WARNING", "NEAR_WARNING"), null);
+  it("does not fire on downward WARNING_2 → WARNING_1", () => {
+    assert.equal(detectAlertEvent("WARNING_2", "WARNING_1"), null);
   });
   it("does not fire when status unchanged", () => {
-    assert.equal(detectAlertEvent("WARNING", "WARNING"), null);
-    assert.equal(detectAlertEvent("NEAR_WARNING", "NEAR_WARNING"), null);
+    assert.equal(detectAlertEvent("WARNING_2", "WARNING_2"), null);
+    assert.equal(detectAlertEvent("WARNING_1", "WARNING_1"), null);
   });
 });
 
 describe("thresholds", () => {
-  it("defaults nearWarningCm to 80% of warningCm", () => {
-    assert.equal(effectiveNearWarningCm(250, null), 200);
-    assert.equal(effectiveNearWarningCm(250, 180), 180);
+  const t = DEFAULT_THRESHOLDS;
+
+  it("derives leveled thresholds from legacy warning/critical", () => {
+    const derived = deriveThresholdsFromLegacy(250, 320);
+    assert.equal(derived.warning1Cm, 200);
+    assert.equal(derived.warning2Cm, 250);
+    assert.equal(derived.warning3Cm, 285);
+    assert.equal(derived.criticalCm, 320);
   });
 
-  it("classifies NEAR_WARNING below WARNING", () => {
-    assert.equal(statusForLevel(199, 250, 320, 200), "NORMAL");
-    assert.equal(statusForLevel(200, 250, 320, 200), "NEAR_WARNING");
-    assert.equal(statusForLevel(249.9, 250, 320, 200), "NEAR_WARNING");
-    assert.equal(statusForLevel(250, 250, 320, 200), "WARNING");
-    assert.equal(statusForLevel(320, 250, 320, 200), "CRITICAL");
-  });
-
-  it("uses 80% of warning when nearWarningCm is omitted", () => {
-    assert.equal(statusForLevel(200, 250, 320), "NEAR_WARNING");
-    assert.equal(statusForLevel(199, 250, 320), "NORMAL");
+  it("classifies WARNING_1 / 2 / 3 / CRITICAL bands", () => {
+    assert.equal(statusForLevel(199, t), "NORMAL");
+    assert.equal(statusForLevel(200, t), "WARNING_1");
+    assert.equal(statusForLevel(249.9, t), "WARNING_1");
+    assert.equal(statusForLevel(250, t), "WARNING_2");
+    assert.equal(statusForLevel(284.9, t), "WARNING_2");
+    assert.equal(statusForLevel(285, t), "WARNING_3");
+    assert.equal(statusForLevel(319.9, t), "WARNING_3");
+    assert.equal(statusForLevel(320, t), "CRITICAL");
   });
 
   it("rejects unordered thresholds", () => {
-    assert.equal(validateThresholdOrder(200, 250, 320), null);
+    assert.equal(validateThresholdOrder(200, 250, 285, 320), null);
     assert.match(
-      validateThresholdOrder(250, 250, 320) ?? "",
-      /nearWarningCm/,
+      validateThresholdOrder(250, 250, 285, 320) ?? "",
+      /warning1Cm/,
     );
-    assert.match(validateThresholdOrder(200, 320, 250) ?? "", /nearWarningCm/);
+    assert.match(
+      validateThresholdOrder(200, 285, 250, 320) ?? "",
+      /warning1Cm/,
+    );
   });
 
-  it("labels NEAR_WARNING as Near warning", () => {
-    assert.equal(statusLabel("NEAR_WARNING"), "Near warning");
-    assert.equal(eventHeadline("NEAR_WARNING"), "NEAR WARNING");
+  it("labels warning levels for UI", () => {
+    assert.equal(statusLabel("WARNING_1"), "Warning Level 1");
+    assert.equal(statusLabel("WARNING_2"), "Warning Level 2");
+    assert.equal(statusLabel("WARNING_3"), "Warning Level 3");
+    assert.equal(eventHeadline("WARNING_1"), "WARNING LEVEL 1");
+    assert.equal(eventHeadline("CRITICAL"), "CRITICAL");
   });
 });
 

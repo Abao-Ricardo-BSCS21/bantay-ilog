@@ -1,7 +1,6 @@
 import { requireAdminSession } from "@/lib/auth";
 import { handleRouteError, jsonError, jsonOk } from "@/lib/http";
 import { prisma } from "@/lib/prisma";
-import { effectiveNearWarningCm } from "@/lib/thresholds";
 import { deviceUpdateSchema, resolvedThresholds } from "@/lib/validators";
 
 type Params = { params: Promise<{ id: string }> };
@@ -30,11 +29,9 @@ export async function PATCH(req: Request, { params }: Params) {
         name: device.name,
         location: device.location,
         mountingHeightCm: device.mountingHeightCm,
-        nearWarningCm: effectiveNearWarningCm(
-          device.warningCm,
-          device.nearWarningCm,
-        ),
-        warningCm: device.warningCm,
+        warning1Cm: device.warning1Cm,
+        warning2Cm: device.warning2Cm,
+        warning3Cm: device.warning3Cm,
         criticalCm: device.criticalCm,
         offlineMinutes: device.offlineMinutes,
         active: device.active,

@@ -4,20 +4,22 @@ import type { ThresholdType } from "@prisma/client";
 
 const RANK: Record<LevelStatus, number> = {
   NORMAL: 0,
-  NEAR_WARNING: 1,
-  WARNING: 2,
-  CRITICAL: 3,
+  WARNING_1: 1,
+  WARNING_2: 2,
+  WARNING_3: 3,
+  CRITICAL: 4,
 };
 
 const UPWARD: Record<Exclude<LevelStatus, "NORMAL">, ThresholdType> = {
-  NEAR_WARNING: "NEAR_WARNING",
-  WARNING: "WARNING",
+  WARNING_1: "WARNING_1",
+  WARNING_2: "WARNING_2",
+  WARNING_3: "WARNING_3",
   CRITICAL: "CRITICAL",
 };
 
 /**
  * Detect state transitions that should notify:
- * - any upward step (NORMAL→NEAR_WARNING, →WARNING, →CRITICAL)
+ * - any upward step (NORMAL→W1→W2→W3→CRITICAL)
  * - a jump straight to a higher level sends that higher level only
  * - optional ALL_CLEAR when returning to NORMAL
  * - downward steps that are not ALL_CLEAR do not notify

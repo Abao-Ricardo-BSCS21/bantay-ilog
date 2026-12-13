@@ -1,7 +1,12 @@
 import { appDashboardUrl } from "@/lib/alerts/channels";
 import type { LevelStatus } from "@/lib/thresholds";
 
-export type AlertEventKind = "NEAR_WARNING" | "WARNING" | "CRITICAL" | "ALL_CLEAR";
+export type AlertEventKind =
+  | "WARNING_1"
+  | "WARNING_2"
+  | "WARNING_3"
+  | "CRITICAL"
+  | "ALL_CLEAR";
 
 export type AlertMessageParams = {
   deviceName: string;
@@ -38,9 +43,11 @@ export function statusEmoji(status: string): string {
   switch (status) {
     case "CRITICAL":
       return "🔴";
-    case "WARNING":
+    case "WARNING_3":
+      return "🟧";
+    case "WARNING_2":
       return "🟠";
-    case "NEAR_WARNING":
+    case "WARNING_1":
       return "🟡";
     case "ALL_CLEAR":
     case "NORMAL":
@@ -50,10 +57,42 @@ export function statusEmoji(status: string): string {
   }
 }
 
+/** Full headline for Telegram / WhatsApp text. */
 export function eventHeadline(status: string): string {
-  if (status === "ALL_CLEAR" || status === "NORMAL") return "ALL CLEAR";
-  if (status === "NEAR_WARNING") return "NEAR WARNING";
-  return String(status);
+  switch (status) {
+    case "ALL_CLEAR":
+    case "NORMAL":
+      return "ALL CLEAR";
+    case "WARNING_1":
+      return "WARNING LEVEL 1";
+    case "WARNING_2":
+      return "WARNING LEVEL 2";
+    case "WARNING_3":
+      return "WARNING LEVEL 3";
+    case "CRITICAL":
+      return "CRITICAL";
+    default:
+      return String(status);
+  }
+}
+
+/** Compact label for SMS (keep under 160 chars overall). */
+export function smsEventLabel(status: string): string {
+  switch (status) {
+    case "ALL_CLEAR":
+    case "NORMAL":
+      return "ALL CLEAR";
+    case "WARNING_1":
+      return "W1";
+    case "WARNING_2":
+      return "W2";
+    case "WARNING_3":
+      return "W3";
+    case "CRITICAL":
+      return "CRITICAL";
+    default:
+      return String(status).slice(0, 12);
+  }
 }
 
 export function resolveDashboardUrl(params: AlertMessageParams): string | null {
@@ -132,10 +171,7 @@ export function buildSmsAlert(params: AlertMessageParams): string {
   if (params.status === "ALL_CLEAR" || params.status === "NORMAL") {
     text = `Bantay Ilog ALL CLEAR ${name} ${level}cm ${time}`;
   } else {
-    const label =
-      params.status === "NEAR_WARNING"
-        ? "NEAR WARN"
-        : eventHeadline(params.status);
+    const label = smsEventLabel(params.status);
     const thr = params.thresholdCm.toFixed(0);
     text = `Bantay Ilog ${label} ${name} ${level}cm (thr ${thr}) ${time}`;
   }
@@ -149,7 +185,7 @@ export function buildSmsAlert(params: AlertMessageParams): string {
  * Expected body placeholders (order):
  *   {{1}} device name
  *   {{2}} water level cm
- *   {{3}} status (NEAR_WARNING / WARNING / CRITICAL / ALL_CLEAR)
+ *   {{3}} status (WARNING LEVEL 1 / 2 / 3 / CRITICAL / ALL_CLEAR)
  *   {{4}} time (UTC string)
  */
 export function buildTemplateBodyParameters(

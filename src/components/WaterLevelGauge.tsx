@@ -5,14 +5,16 @@ import { statusColor, statusLabel } from "@/lib/thresholds";
 
 export function WaterLevelGauge({
   waterLevelCm,
-  nearWarningCm,
-  warningCm,
+  warning1Cm,
+  warning2Cm,
+  warning3Cm,
   criticalCm,
   status,
 }: {
   waterLevelCm: number | null;
-  nearWarningCm: number;
-  warningCm: number;
+  warning1Cm: number;
+  warning2Cm: number;
+  warning3Cm: number;
   criticalCm: number;
   status: LevelStatus;
 }) {
@@ -67,13 +69,18 @@ export function WaterLevelGauge({
         </div>
       </div>
 
-      <div className="relative z-10 mt-6 grid gap-3 text-sm text-[var(--text-muted)] sm:grid-cols-3">
+      <div className="relative z-10 mt-6 grid gap-3 text-sm text-[var(--text-muted)] sm:grid-cols-2 lg:grid-cols-4">
         <div className="rounded-xl border border-[var(--line)] bg-black/15 px-3 py-2">
-          Near warning ≥{" "}
-          <strong className="text-[var(--near-warning)]">{nearWarningCm} cm</strong>
+          Warning L1 ≥{" "}
+          <strong className="text-[var(--warning-1)]">{warning1Cm} cm</strong>
         </div>
         <div className="rounded-xl border border-[var(--line)] bg-black/15 px-3 py-2">
-          Warning ≥ <strong className="text-[var(--warning)]">{warningCm} cm</strong>
+          Warning L2 ≥{" "}
+          <strong className="text-[var(--warning-2)]">{warning2Cm} cm</strong>
+        </div>
+        <div className="rounded-xl border border-[var(--line)] bg-black/15 px-3 py-2">
+          Warning L3 ≥{" "}
+          <strong className="text-[var(--warning-3)]">{warning3Cm} cm</strong>
         </div>
         <div className="rounded-xl border border-[var(--line)] bg-black/15 px-3 py-2">
           Critical ≥ <strong className="text-[var(--critical)]">{criticalCm} cm</strong>

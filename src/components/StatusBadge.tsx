@@ -16,15 +16,20 @@ const styles: Record<
     color: "#9adcf0",
     borderColor: "rgba(78,182,212,0.4)",
   },
-  NEAR_WARNING: {
+  WARNING_1: {
     background: "rgba(212,200,74,0.18)",
     color: "#f5e98a",
     borderColor: "rgba(212,200,74,0.45)",
   },
-  WARNING: {
+  WARNING_2: {
     background: "rgba(224,162,58,0.16)",
     color: "#ffd48a",
     borderColor: "rgba(224,162,58,0.4)",
+  },
+  WARNING_3: {
+    background: "rgba(224,120,48,0.18)",
+    color: "#ffc08a",
+    borderColor: "rgba(224,120,48,0.45)",
   },
   CRITICAL: {
     background: "rgba(224,85,61,0.16)",

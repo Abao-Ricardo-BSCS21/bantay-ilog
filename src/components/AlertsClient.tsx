@@ -5,7 +5,13 @@ import { format } from "date-fns";
 import { StatusBadge } from "@/components/StatusBadge";
 import type { LevelStatus } from "@/lib/thresholds";
 
-type ThresholdFilter = "ALL" | "NEAR_WARNING" | "WARNING" | "CRITICAL" | "ALL_CLEAR";
+type ThresholdFilter =
+  | "ALL"
+  | "WARNING_1"
+  | "WARNING_2"
+  | "WARNING_3"
+  | "CRITICAL"
+  | "ALL_CLEAR";
 type ChannelFilter = "ALL" | "TELEGRAM" | "SMS" | "WHATSAPP";
 
 type AlertRow = {
@@ -13,7 +19,12 @@ type AlertRow = {
   deviceId: string | null;
   deviceName: string | null;
   waterLevelCm: number;
-  thresholdType: "NEAR_WARNING" | "WARNING" | "CRITICAL" | "ALL_CLEAR";
+  thresholdType:
+    | "WARNING_1"
+    | "WARNING_2"
+    | "WARNING_3"
+    | "CRITICAL"
+    | "ALL_CLEAR";
   thresholdCm: number;
   recipientPhone: string;
   status: "RECORDED" | "SENT" | "FAILED" | "SKIPPED";
@@ -27,8 +38,9 @@ type AlertRow = {
 
 const TYPE_FILTERS: Array<{ id: ThresholdFilter; label: string }> = [
   { id: "ALL", label: "All levels" },
-  { id: "NEAR_WARNING", label: "Near warning" },
-  { id: "WARNING", label: "Warning" },
+  { id: "WARNING_1", label: "Warning Level 1" },
+  { id: "WARNING_2", label: "Warning Level 2" },
+  { id: "WARNING_3", label: "Warning Level 3" },
   { id: "CRITICAL", label: "Critical" },
   { id: "ALL_CLEAR", label: "All clear" },
 ];

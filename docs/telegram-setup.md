@@ -1,7 +1,7 @@
 # Telegram alerts (Bantay Ilog)
 
 River alerts are sent **by the server** via the Telegram Bot API when the water
-level steps up (Near warning → Warning → Critical). The ESP32 only posts
+level steps up (Warning Level 1 → 2 → 3 → Critical). The ESP32 only posts
 readings to `POST /api/readings`.
 
 ## 1. Create a bot with @BotFather
@@ -74,7 +74,8 @@ dashboard link when `APP_URL` is set.
 
 | Level | Emoji |
 | --- | --- |
-| Near warning | 🟡 |
-| Warning | 🟠 |
+| Warning Level 1 | 🟡 |
+| Warning Level 2 | 🟠 |
+| Warning Level 3 | 🟧 |
 | Critical | 🔴 |
 | All clear | ✅ |

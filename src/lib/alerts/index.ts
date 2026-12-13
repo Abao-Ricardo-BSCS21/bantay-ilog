@@ -13,7 +13,7 @@ import { detectAlertEvent } from "@/lib/alerts/transitions";
 import { sendWhatsAppAlert } from "@/lib/alerts/whatsapp";
 import { prisma } from "@/lib/prisma";
 import {
-  effectiveNearWarningCm,
+  deviceThresholds,
   statusForLevel,
   type LevelStatus,
 } from "@/lib/thresholds";
@@ -33,20 +33,14 @@ function thresholdCmFor(
   waterLevelCm: number,
 ): number {
   if (event === "CRITICAL") return device.criticalCm;
-  if (event === "WARNING") return device.warningCm;
-  if (event === "NEAR_WARNING") {
-    return effectiveNearWarningCm(device.warningCm, device.nearWarningCm);
-  }
+  if (event === "WARNING_3") return device.warning3Cm;
+  if (event === "WARNING_2") return device.warning2Cm;
+  if (event === "WARNING_1") return device.warning1Cm;
   return waterLevelCm;
 }
 
 function deviceStatus(device: Device, waterLevelCm: number): LevelStatus {
-  return statusForLevel(
-    waterLevelCm,
-    device.warningCm,
-    device.criticalCm,
-    device.nearWarningCm,
-  );
+  return statusForLevel(waterLevelCm, deviceThresholds(device));
 }
 
 function buildParams(

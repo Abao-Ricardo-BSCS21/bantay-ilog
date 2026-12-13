@@ -1,7 +1,6 @@
 import { requireAdminSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { deviceOnlineStatus, readingStatus } from "@/lib/readings";
-import { effectiveNearWarningCm } from "@/lib/thresholds";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -54,11 +53,9 @@ export async function GET(req: Request) {
           const payload = {
             deviceId: device.deviceId,
             name: device.name,
-            nearWarningCm: effectiveNearWarningCm(
-              device.warningCm,
-              device.nearWarningCm,
-            ),
-            warningCm: device.warningCm,
+            warning1Cm: device.warning1Cm,
+            warning2Cm: device.warning2Cm,
+            warning3Cm: device.warning3Cm,
             criticalCm: device.criticalCm,
             latest: latest
               ? {
