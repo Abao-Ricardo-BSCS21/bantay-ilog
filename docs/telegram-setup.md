@@ -72,20 +72,28 @@ Each **threshold alert** includes an emoji for the level, device name, water
 level (cm), threshold, ultrasonic distance to surface, time in
 **Asia/Manila (PHT)**, and a dashboard link when `APP_URL` is set.
 
+Alerts fire on **every level change** (no cooldown):
+
+- **Upward** — one message per level crossed (e.g. Normal → W3 sends W1, then W2, then W3).
+- **Downward** — one “dropped to …” message naming the new band (`LEVEL_DOWN` in history).
+- **Back to Normal** — optional `ALL_CLEAR` when `ALERT_ALL_CLEAR=true`.
+- Re-crossing the same step (W1→W2→W1→W2) alerts every time.
+- Optional `ALERT_HYSTERESIS_CM` (default `0`) softens boundary jitter instead of a cooldown.
+
 | Level | Emoji |
 | --- | --- |
 | Warning Level 1 | 🟡 |
 | Warning Level 2 | 🟠 |
 | Warning Level 3 | 🟧 |
 | Critical | 🔴 |
+| Level down | ⬇️ |
 | All clear | ✅ |
 
 ## Periodic status updates (Telegram only)
 
 In addition to threshold alerts, the server can send compact **status updates**
 on a timer when readings arrive. These are **Telegram only** (never Semaphore
-SMS or WhatsApp), do **not** create Alert history rows, and do **not** affect
-alert cooldowns.
+SMS or WhatsApp) and do **not** create Alert history rows.
 
 | Setting | Default | Where |
 | --- | --- | --- |
@@ -108,4 +116,5 @@ Behavior:
   No periodic updates while offline (they are reading-driven). Offline scans
   also run on dashboard poll / SSE.
 
-Threshold alerts (W1/W2/W3/Critical/All clear) continue to fire independently.
+Threshold alerts (every level change, including downs) continue to fire
+independently of periodic status updates.

@@ -1,6 +1,6 @@
 /**
  * Periodic Telegram-only water-level status updates.
- * Separate from threshold alerts — does not touch Alert history or cooldowns.
+ * Separate from threshold alerts — does not touch Alert history.
  */
 import type { Device, StatusUpdateMinLevel } from "@prisma/client";
 import {

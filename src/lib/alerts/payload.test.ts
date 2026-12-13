@@ -14,11 +14,12 @@ import {
   statusEmoji,
 } from "./payload";
 import { toSemaphoreNumber } from "./semaphore";
-import { detectAlertEvent } from "./transitions";
+import { detectAlertEvent, detectAlertEvents } from "./transitions";
 import {
   DEFAULT_THRESHOLDS,
   deriveThresholdsFromLegacy,
   statusForLevel,
+  statusForLevelWithHysteresis,
   statusLabel,
   validateThresholdOrder,
 } from "@/lib/thresholds";
@@ -51,6 +52,15 @@ describe("WhatsApp payload builder", () => {
     assert.equal(body[1].text, "255.5");
     assert.equal(body[2].text, "WARNING LEVEL 2");
     assert.equal(body[3].text, "2026-12-13 05:00:00 UTC");
+  });
+
+  it("maps LEVEL_DOWN template status via direction", () => {
+    const body = buildTemplateBodyParameters({
+      ...params,
+      status: "WARNING_1",
+      direction: "down",
+    });
+    assert.equal(body[2].text, "DROPPED TO WARNING LEVEL 1");
   });
 
   it("builds Graph API template payload with digits-only to", () => {
@@ -156,43 +166,107 @@ describe("Semaphore SMS payload", () => {
   });
 });
 
-describe("detectAlertEvent", () => {
+describe("detectAlertEvents", () => {
   it("fires WARNING_1 on NORMAL → WARNING_1", () => {
-    assert.equal(detectAlertEvent("NORMAL", "WARNING_1"), "WARNING_1");
+    const events = detectAlertEvents("NORMAL", "WARNING_1");
+    assert.deepEqual(
+      events.map((e) => e.thresholdType),
+      ["WARNING_1"],
+    );
   });
-  it("fires WARNING_2 on WARNING_1 → WARNING_2", () => {
-    assert.equal(detectAlertEvent("WARNING_1", "WARNING_2"), "WARNING_2");
+
+  it("fires every upward level crossed on a jump", () => {
+    assert.deepEqual(
+      detectAlertEvents("NORMAL", "WARNING_3").map((e) => e.thresholdType),
+      ["WARNING_1", "WARNING_2", "WARNING_3"],
+    );
+    assert.deepEqual(
+      detectAlertEvents("NORMAL", "CRITICAL").map((e) => e.thresholdType),
+      ["WARNING_1", "WARNING_2", "WARNING_3", "CRITICAL"],
+    );
+    assert.deepEqual(
+      detectAlertEvents("WARNING_1", "CRITICAL").map((e) => e.thresholdType),
+      ["WARNING_2", "WARNING_3", "CRITICAL"],
+    );
   });
-  it("fires WARNING_3 on WARNING_2 → WARNING_3", () => {
-    assert.equal(detectAlertEvent("WARNING_2", "WARNING_3"), "WARNING_3");
+
+  it("fires LEVEL_DOWN on a single-step drop", () => {
+    const events = detectAlertEvents("WARNING_2", "WARNING_1");
+    assert.equal(events.length, 1);
+    assert.equal(events[0]!.thresholdType, "LEVEL_DOWN");
+    assert.equal(events[0]!.level, "WARNING_1");
+    assert.equal(events[0]!.direction, "down");
   });
-  it("fires WARNING_2 on NORMAL → WARNING_2 (jump)", () => {
-    assert.equal(detectAlertEvent("NORMAL", "WARNING_2"), "WARNING_2");
+
+  it("fires one LEVEL_DOWN naming destination on a multi-level drop", () => {
+    const events = detectAlertEvents("CRITICAL", "WARNING_1");
+    assert.equal(events.length, 1);
+    assert.equal(events[0]!.thresholdType, "LEVEL_DOWN");
+    assert.equal(events[0]!.level, "WARNING_1");
   });
-  it("fires CRITICAL on WARNING_3 → CRITICAL", () => {
-    assert.equal(detectAlertEvent("WARNING_3", "CRITICAL"), "CRITICAL");
+
+  it("fires ALL_CLEAR on return to NORMAL", () => {
+    assert.deepEqual(
+      detectAlertEvents("WARNING_2", "NORMAL").map((e) => e.thresholdType),
+      ["ALL_CLEAR"],
+    );
+    assert.deepEqual(
+      detectAlertEvents("CRITICAL", "NORMAL").map((e) => e.thresholdType),
+      ["ALL_CLEAR"],
+    );
   });
-  it("fires CRITICAL on NORMAL → CRITICAL (jump)", () => {
-    assert.equal(detectAlertEvent("NORMAL", "CRITICAL"), "CRITICAL");
+
+  it("re-crossing the same step fires again (no cooldown in detector)", () => {
+    assert.deepEqual(
+      detectAlertEvents("WARNING_1", "WARNING_2").map((e) => e.thresholdType),
+      ["WARNING_2"],
+    );
+    assert.deepEqual(
+      detectAlertEvents("WARNING_2", "WARNING_1").map((e) => e.thresholdType),
+      ["LEVEL_DOWN"],
+    );
+    assert.deepEqual(
+      detectAlertEvents("WARNING_1", "WARNING_2").map((e) => e.thresholdType),
+      ["WARNING_2"],
+    );
   });
-  it("fires CRITICAL on WARNING_1 → CRITICAL (jump)", () => {
-    assert.equal(detectAlertEvent("WARNING_1", "CRITICAL"), "CRITICAL");
-  });
-  it("fires ALL_CLEAR on WARNING_2 → NORMAL when enabled", () => {
-    assert.equal(detectAlertEvent("WARNING_2", "NORMAL"), "ALL_CLEAR");
-  });
-  it("fires ALL_CLEAR on WARNING_1 → NORMAL when enabled", () => {
-    assert.equal(detectAlertEvent("WARNING_1", "NORMAL"), "ALL_CLEAR");
-  });
-  it("does not fire on downward CRITICAL → WARNING_3", () => {
-    assert.equal(detectAlertEvent("CRITICAL", "WARNING_3"), null);
-  });
-  it("does not fire on downward WARNING_2 → WARNING_1", () => {
-    assert.equal(detectAlertEvent("WARNING_2", "WARNING_1"), null);
-  });
+
   it("does not fire when status unchanged", () => {
-    assert.equal(detectAlertEvent("WARNING_2", "WARNING_2"), null);
+    assert.deepEqual(detectAlertEvents("WARNING_2", "WARNING_2"), []);
+  });
+
+  it("detectAlertEvent returns the last event type for compatibility", () => {
+    assert.equal(detectAlertEvent("NORMAL", "CRITICAL"), "CRITICAL");
+    assert.equal(detectAlertEvent("CRITICAL", "WARNING_2"), "LEVEL_DOWN");
     assert.equal(detectAlertEvent("WARNING_1", "WARNING_1"), null);
+  });
+});
+
+describe("downward / LEVEL_DOWN payloads", () => {
+  it("Telegram uses dropped-to headline and down emoji", () => {
+    const text = buildTelegramAlert({
+      ...params,
+      status: "WARNING_1",
+      thresholdCm: 200,
+      waterLevelCm: 210,
+      direction: "down",
+    });
+    assert.match(text, /⬇️/);
+    assert.match(text, /DROPPED TO WARNING LEVEL 1/);
+    assert.match(text, /Water level now: 210\.0 cm/);
+  });
+
+  it("SMS DOWN label stays under 160 and avoids TEST prefix", () => {
+    const text = buildSmsAlert({
+      ...params,
+      status: "WARNING_1",
+      thresholdCm: 200,
+      waterLevelCm: 210,
+      direction: "down",
+    });
+    assert.ok(text.length <= 160);
+    assert.match(text, /^Bantay Ilog DOWN W1/);
+    assert.equal(text.slice(0, 4).toUpperCase() === "TEST", false);
   });
 });
 
@@ -234,8 +308,37 @@ describe("thresholds", () => {
     assert.equal(statusLabel("WARNING_1"), "Warning Level 1");
     assert.equal(statusLabel("WARNING_2"), "Warning Level 2");
     assert.equal(statusLabel("WARNING_3"), "Warning Level 3");
+    assert.equal(statusLabel("LEVEL_DOWN"), "Level down");
     assert.equal(eventHeadline("WARNING_1"), "WARNING LEVEL 1");
     assert.equal(eventHeadline("CRITICAL"), "CRITICAL");
+    assert.equal(
+      eventHeadline("WARNING_2", "down"),
+      "DROPPED TO WARNING LEVEL 2",
+    );
+  });
+
+  it("applies optional downward hysteresis", () => {
+    const t = DEFAULT_THRESHOLDS;
+    // At 249 with previous WARNING_2 and hysteresis 2 → stay WARNING_2
+    assert.equal(
+      statusForLevelWithHysteresis(249, t, "WARNING_2", 2),
+      "WARNING_2",
+    );
+    // Below 250-2=248 → drop to WARNING_1
+    assert.equal(
+      statusForLevelWithHysteresis(247.9, t, "WARNING_2", 2),
+      "WARNING_1",
+    );
+    // Upward still immediate
+    assert.equal(
+      statusForLevelWithHysteresis(250, t, "WARNING_1", 2),
+      "WARNING_2",
+    );
+    // hysteresis 0 = off
+    assert.equal(
+      statusForLevelWithHysteresis(249, t, "WARNING_2", 0),
+      "WARNING_1",
+    );
   });
 });
 

@@ -1,6 +1,11 @@
 import { statusLabel, type LevelStatus } from "@/lib/thresholds";
 
-type BadgeStatus = LevelStatus | "ONLINE" | "OFFLINE" | "ALL_CLEAR";
+type BadgeStatus =
+  | LevelStatus
+  | "ONLINE"
+  | "OFFLINE"
+  | "ALL_CLEAR"
+  | "LEVEL_DOWN";
 
 const styles: Record<
   BadgeStatus,
@@ -12,6 +17,11 @@ const styles: Record<
     borderColor: "rgba(47,187,132,0.35)",
   },
   ALL_CLEAR: {
+    background: "rgba(78,182,212,0.16)",
+    color: "#9adcf0",
+    borderColor: "rgba(78,182,212,0.4)",
+  },
+  LEVEL_DOWN: {
     background: "rgba(78,182,212,0.16)",
     color: "#9adcf0",
     borderColor: "rgba(78,182,212,0.4)",
