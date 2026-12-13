@@ -1,6 +1,6 @@
 # Bantay Ilog
 
-**Bantay Ilog** is a solar-powered ESP32 river water-level monitoring system for Capiz / Roxas City, Philippines. An **HC-SR04** ultrasonic sensor measures distance to the water surface; an **A7670C** 4G LTE modem posts tiny JSON readings over HTTP. A **Next.js** dashboard shows live levels (SSE), trends, alert history, and threshold / recipient settings. Server-side alerts fire on every **upward** step (**Warning Level 1 → 2 → 3 → Critical**) via **Telegram** and **Semaphore SMS** (WhatsApp remains optional).
+**Bantay Ilog** is a solar-powered ESP32 river water-level monitoring system for Capiz / Roxas City, Philippines. An **HC-SR04** ultrasonic sensor measures distance to the water surface; an **A7670C** 4G LTE modem posts tiny JSON readings over HTTP. A **Next.js** dashboard shows live levels (SSE), trends, alert history, and threshold / recipient settings. Server-side alerts fire on **every level change** (up and down): an upward jump sends one message per level crossed; a drop sends a “dropped to …” notice (or `ALL_CLEAR` at Normal) via **Telegram** and **Semaphore SMS** (WhatsApp remains optional).
 
 ```mermaid
 flowchart LR
@@ -27,7 +27,7 @@ flowchart LR
   end
 
   Modem -->|"HTTPS JSON<br/>X-Device-Key"| API
-  TG -->|"W1 / W2 / W3 / CRITICAL / ALL_CLEAR"| Chats["Telegram chats"]
+  TG -->|"level up/down + ALL_CLEAR"| Chats["Telegram chats"]
   SMS -->|"same events"| Recipients["Recipients +63…"]
 ```
 
@@ -35,8 +35,8 @@ flowchart LR
 
 - **Device ingest** — `POST /api/readings` with `X-Device-Key` (ESP32 / A7670C AT+HTTP or Wi‑Fi)
 - **Live dashboard** — gauge, Normal / Warning Level 1–3 / Critical status, online/offline, battery & signal, 24h / 7d trend chart, ~8s poll + SSE
-- **Server alerts** — upward steps (including jumps straight to a higher level), per-device+level cooldown, optional `ALL_CLEAR`; Telegram + Semaphore SMS by default, WhatsApp optional; history stores **per-channel** delivery
-- **Periodic Telegram status** — compact water-level updates on a per-device interval (Telegram only; never SMS/WhatsApp); silent for Normal; offline / back-online notices; does not flood Alert history or touch alert cooldowns
+- **Server alerts** — every level change (no cooldown): upward jumps send W1→W2→W3→Critical as separate messages; downward sends one `LEVEL_DOWN` (or `ALL_CLEAR`); optional `ALERT_HYSTERESIS_CM` for boundary jitter; Telegram + Semaphore SMS by default, WhatsApp optional; history stores **per-channel** delivery
+- **Periodic Telegram status** — compact water-level updates on a per-device interval (Telegram only; never SMS/WhatsApp); silent for Normal; offline / back-online notices; does not flood Alert history
 - **Settings** — `warning1Cm < warning2Cm < warning3Cm < criticalCm`, status-update interval / min level, recipients (SMS / WhatsApp toggles), channel status (no secrets) + **Send test alert** per channel, device API keys
 - **Device config sync** — `GET /api/config` (`smsEnabled=false` unless `DEVICE_SMS_INGEST=true`)
 - **Admin login** — single user from `ADMIN_*` env vars
@@ -170,7 +170,7 @@ WhatsApp remains available — add `whatsapp` to `ALERT_CHANNELS` and follow [do
 | `OFFLINE_MINUTES_DEFAULT` | no | Default offline threshold minutes |
 | `APP_URL` | no | Public dashboard URL (linked in Telegram alerts) |
 | `ALERT_CHANNELS` | no | Comma-separated `telegram`, `sms`, `whatsapp`. Default `telegram,sms` |
-| `ALERT_COOLDOWN_MINUTES` | no | Minutes before the same level can fire again per device |
+| `ALERT_HYSTERESIS_CM` | no | Optional cm band hysteresis for level changes (default `0` = off). Replaces cooldown for jitter. |
 | `ALERT_ALL_CLEAR` | no | `true`/`false` — notify when level returns to normal |
 | `DEVICE_SMS_INGEST` | no | `true` — record ESP32 modem SMS via `POST /api/alerts` |
 | `TELEGRAM_BOT_TOKEN` | for live TG | Bot token from @BotFather |
@@ -234,7 +234,7 @@ curl -sS -X POST http://localhost:3000/api/readings \
 | `devices` | `deviceId`, name, location, API key hash/prefix, `mountingHeightCm`, `warning1Cm`–`warning3Cm`, `criticalCm`, `offlineMinutes`, `statusUpdatesEnabled`, `statusUpdateIntervalMinutes`, `statusUpdateMinLevel`, `lastStatusUpdateAt`, `offlineNotified` |
 | `readings` | `distanceCm`, `waterLevelCm`, `batteryV`, `signalRssi`, `recordedAt` |
 | `recipients` | `phoneNumber` (`+63…`), label, `whatsappEnabled`, `smsEnabled` |
-| `alerts` | level, `thresholdType` (WARNING_1 / WARNING_2 / WARNING_3 / CRITICAL / ALL_CLEAR), `channel` (TELEGRAM / SMS / WHATSAPP), status, `providerMessageId`, `requestPayload` |
+| `alerts` | level, `thresholdType` (WARNING_1 / WARNING_2 / WARNING_3 / CRITICAL / ALL_CLEAR / LEVEL_DOWN), `channel` (TELEGRAM / SMS / WHATSAPP), status, `providerMessageId`, `requestPayload` |
 | `app_settings` | extensible JSON blob |
 
 Migrations live in `prisma/migrations/` (includes `20261213200000_warning_levels_telegram_sms` and `20261213214500_telegram_status_updates`).

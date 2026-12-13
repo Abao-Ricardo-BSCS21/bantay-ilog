@@ -38,9 +38,12 @@ export function enabledChannelList(): AlertChannelName[] {
   return [...parseAlertChannels()];
 }
 
+/**
+ * @deprecated Level-change alerts no longer use a cooldown.
+ * Kept so older docs/env files do not break imports; always returns 0.
+ */
 export function alertCooldownMinutes(): number {
-  const n = Number(process.env.ALERT_COOLDOWN_MINUTES ?? 30);
-  return Number.isFinite(n) && n > 0 ? n : 30;
+  return 0;
 }
 
 export function allClearEnabled(): boolean {

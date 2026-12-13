@@ -47,7 +47,71 @@ export function statusForLevel(
   return "NORMAL";
 }
 
-export function statusColor(status: LevelStatus | "ALL_CLEAR"): string {
+const LEVEL_RANK: Record<LevelStatus, number> = {
+  NORMAL: 0,
+  WARNING_1: 1,
+  WARNING_2: 2,
+  WARNING_3: 3,
+  CRITICAL: 4,
+};
+
+/** Lower edge (cm) of a band — used for downward hysteresis. */
+export function bandFloorCm(
+  level: LevelStatus,
+  thresholds: ThresholdFields,
+): number {
+  switch (level) {
+    case "CRITICAL":
+      return thresholds.criticalCm;
+    case "WARNING_3":
+      return thresholds.warning3Cm;
+    case "WARNING_2":
+      return thresholds.warning2Cm;
+    case "WARNING_1":
+      return thresholds.warning1Cm;
+    default:
+      return 0;
+  }
+}
+
+/**
+ * Optional boundary hysteresis (ALERT_HYSTERESIS_CM, default 0 = off).
+ * When leaving a higher band downward, water must fall below
+ * (band floor − hysteresis) before the level drops. Upward crossings
+ * use the normal thresholds immediately.
+ */
+export function statusForLevelWithHysteresis(
+  waterLevelCm: number,
+  thresholds: ThresholdFields,
+  previous: LevelStatus | null | undefined,
+  hysteresisCm = 0,
+): LevelStatus {
+  const raw = statusForLevel(waterLevelCm, thresholds);
+  if (!previous || hysteresisCm <= 0 || raw === previous) return raw;
+
+  const prevRank = LEVEL_RANK[previous];
+  const rawRank = LEVEL_RANK[raw];
+
+  // Upward: accept immediately
+  if (rawRank > prevRank) return raw;
+
+  // Downward: stay at previous until below previous floor − hysteresis
+  const floor = bandFloorCm(previous, thresholds);
+  if (waterLevelCm >= floor - hysteresisCm) return previous;
+  return raw;
+}
+
+/** Read ALERT_HYSTERESIS_CM (cm). Default 0 = disabled. */
+export function alertHysteresisCm(
+  raw: string | undefined = process.env.ALERT_HYSTERESIS_CM,
+): number {
+  const n = Number(raw ?? 0);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
+export function statusColor(
+  status: LevelStatus | "ALL_CLEAR" | "LEVEL_DOWN",
+): string {
   switch (status) {
     case "CRITICAL":
       return "#c23b22";
@@ -57,6 +121,8 @@ export function statusColor(status: LevelStatus | "ALL_CLEAR"): string {
       return "#c9851a";
     case "WARNING_1":
       return "#d4c84a";
+    case "LEVEL_DOWN":
+      return "#4eb6d4";
     default:
       return "#1f7a5c";
   }
@@ -75,6 +141,8 @@ export function statusLabel(status: string): string {
       return "Critical";
     case "ALL_CLEAR":
       return "All clear";
+    case "LEVEL_DOWN":
+      return "Level down";
     case "NORMAL":
       return "Normal";
     case "ONLINE":

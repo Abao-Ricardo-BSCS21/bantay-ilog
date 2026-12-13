@@ -112,6 +112,8 @@ enum ThresholdType {
   WARNING_3
   CRITICAL
   ALL_CLEAR
+  /// Dropped to a lower warning/critical band (destination in message / thresholdCm)
+  LEVEL_DOWN
 }
 
 /// Minimum water-level band for periodic Telegram status updates

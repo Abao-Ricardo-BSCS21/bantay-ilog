@@ -11,7 +11,8 @@ type ThresholdFilter =
   | "WARNING_2"
   | "WARNING_3"
   | "CRITICAL"
-  | "ALL_CLEAR";
+  | "ALL_CLEAR"
+  | "LEVEL_DOWN";
 type ChannelFilter = "ALL" | "TELEGRAM" | "SMS" | "WHATSAPP";
 
 type AlertRow = {
@@ -24,7 +25,8 @@ type AlertRow = {
     | "WARNING_2"
     | "WARNING_3"
     | "CRITICAL"
-    | "ALL_CLEAR";
+    | "ALL_CLEAR"
+    | "LEVEL_DOWN";
   thresholdCm: number;
   recipientPhone: string;
   status: "RECORDED" | "SENT" | "FAILED" | "SKIPPED";
@@ -42,6 +44,7 @@ const TYPE_FILTERS: Array<{ id: ThresholdFilter; label: string }> = [
   { id: "WARNING_2", label: "Warning Level 2" },
   { id: "WARNING_3", label: "Warning Level 3" },
   { id: "CRITICAL", label: "Critical" },
+  { id: "LEVEL_DOWN", label: "Level down" },
   { id: "ALL_CLEAR", label: "All clear" },
 ];
 
@@ -148,7 +151,12 @@ export function AlertsClient() {
                   <td>{a.waterLevelCm.toFixed(1)} cm</td>
                   <td>
                     <StatusBadge
-                      status={a.thresholdType as LevelStatus | "ALL_CLEAR"}
+                      status={
+                        a.thresholdType as
+                          | LevelStatus
+                          | "ALL_CLEAR"
+                          | "LEVEL_DOWN"
+                      }
                     />{" "}
                     <span className="text-[var(--text-muted)]">
                       ({a.thresholdCm} cm)

@@ -1,6 +1,5 @@
 import type { AlertChannel, Device, ThresholdType } from "@prisma/client";
 import {
-  alertCooldownMinutes,
   appDashboardUrl,
   isSmsChannelEnabled,
   isTelegramChannelEnabled,
@@ -9,75 +8,91 @@ import {
 import type { AlertMessageParams } from "@/lib/alerts/payload";
 import { sendSemaphoreSms, toSemaphoreNumber } from "@/lib/alerts/semaphore";
 import { parseTelegramChatIds, sendTelegramAlert } from "@/lib/alerts/telegram";
-import { detectAlertEvent } from "@/lib/alerts/transitions";
+import {
+  detectAlertEvents,
+  type AlertTransition,
+} from "@/lib/alerts/transitions";
 import { sendWhatsAppAlert } from "@/lib/alerts/whatsapp";
 import { prisma } from "@/lib/prisma";
 import {
+  alertHysteresisCm,
+  bandFloorCm,
   deviceThresholds,
-  statusForLevel,
+  statusForLevelWithHysteresis,
   type LevelStatus,
 } from "@/lib/thresholds";
 
-export { detectAlertEvent } from "@/lib/alerts/transitions";
+export { detectAlertEvent, detectAlertEvents } from "@/lib/alerts/transitions";
 
 export type ThresholdDispatchResult = {
   previousStatus: LevelStatus;
   currentStatus: LevelStatus;
+  /** Last event type, or null if none */
   event: ThresholdType | null;
+  /** All threshold types fired for this reading (ascending for jumps) */
+  events: ThresholdType[];
   alertsCreated: number;
 };
 
-function thresholdCmFor(
-  event: ThresholdType,
+function thresholdCmForLevel(
+  level: LevelStatus,
   device: Device,
   waterLevelCm: number,
 ): number {
-  if (event === "CRITICAL") return device.criticalCm;
-  if (event === "WARNING_3") return device.warning3Cm;
-  if (event === "WARNING_2") return device.warning2Cm;
-  if (event === "WARNING_1") return device.warning1Cm;
-  return waterLevelCm;
+  const fields = deviceThresholds(device);
+  if (level === "NORMAL") return waterLevelCm;
+  return bandFloorCm(level, fields);
 }
 
-function deviceStatus(device: Device, waterLevelCm: number): LevelStatus {
-  return statusForLevel(waterLevelCm, deviceThresholds(device));
+function deviceStatus(
+  device: Device,
+  waterLevelCm: number,
+  previous?: LevelStatus | null,
+): LevelStatus {
+  return statusForLevelWithHysteresis(
+    waterLevelCm,
+    deviceThresholds(device),
+    previous,
+    alertHysteresisCm(),
+  );
 }
 
 function buildParams(
   device: Device,
   waterLevelCm: number,
-  event: ThresholdType,
+  transition: AlertTransition,
   recordedAt: Date,
 ): AlertMessageParams {
-  const thresholdCm = thresholdCmFor(event, device, waterLevelCm);
+  const thresholdCm = thresholdCmForLevel(
+    transition.level,
+    device,
+    waterLevelCm,
+  );
   const distanceCm = Math.max(0, device.mountingHeightCm - waterLevelCm);
   return {
     deviceName: device.name,
     waterLevelCm,
-    status: event,
+    status: transition.level === "NORMAL" ? "ALL_CLEAR" : transition.level,
     thresholdCm,
     recordedAt,
     location: device.location,
     distanceCm,
     dashboardUrl: appDashboardUrl(),
+    direction: transition.direction,
   };
 }
 
-async function recentlyNotified(
-  deviceId: string,
-  thresholdType: ThresholdType,
-): Promise<boolean> {
-  const since = new Date(Date.now() - alertCooldownMinutes() * 60 * 1000);
-  const recent = await prisma.alert.findFirst({
-    where: {
-      deviceId,
-      thresholdType,
-      source: "SERVER",
-      createdAt: { gte: since },
-      status: { in: ["SENT", "RECORDED", "SKIPPED"] },
-    },
-  });
-  return Boolean(recent);
+function historyMessage(
+  transition: AlertTransition,
+  waterLevelCm: number,
+): string {
+  if (transition.direction === "clear") {
+    return `ALL_CLEAR: ${waterLevelCm.toFixed(1)} cm`;
+  }
+  if (transition.direction === "down") {
+    return `LEVEL_DOWN→${transition.level}: ${waterLevelCm.toFixed(1)} cm`;
+  }
+  return `${transition.thresholdType}: ${waterLevelCm.toFixed(1)} cm`;
 }
 
 async function recordDelivery(args: {
@@ -115,7 +130,9 @@ async function recordDelivery(args: {
 
 /**
  * After a reading is stored: compare prior status → new status, then
- * notify enabled channels on upward transitions (with per-device+level cooldown).
+ * notify enabled channels on every level change (no cooldown).
+ * Upward jumps send one alert per crossed level (ascending).
+ * Downward sends one LEVEL_DOWN (or ALL_CLEAR to NORMAL).
  * A failure in one channel does not block the others.
  */
 export async function dispatchThresholdAlerts(
@@ -134,64 +151,79 @@ export async function dispatchThresholdAlerts(
   const previousStatus = prior
     ? deviceStatus(device, prior.waterLevelCm)
     : "NORMAL";
-  const currentStatus = deviceStatus(device, waterLevelCm);
+  const currentStatus = deviceStatus(device, waterLevelCm, previousStatus);
 
-  const event = detectAlertEvent(previousStatus, currentStatus);
-  if (!event) {
+  const transitions = detectAlertEvents(previousStatus, currentStatus);
+  if (transitions.length === 0) {
     return {
       previousStatus,
       currentStatus,
       event: null,
+      events: [],
       alertsCreated: 0,
     };
   }
 
-  if (await recentlyNotified(device.id, event)) {
-    return {
-      previousStatus,
-      currentStatus,
-      event,
-      alertsCreated: 0,
-    };
-  }
+  let alertsCreated = 0;
+  // Sequential so multi-step upward messages arrive in order
+  for (const transition of transitions) {
+    const params = buildParams(device, waterLevelCm, transition, recordedAt);
+    const message = historyMessage(transition, waterLevelCm);
+    const tasks: Array<Promise<number>> = [];
 
-  const params = buildParams(device, waterLevelCm, event, recordedAt);
-  const tasks: Array<Promise<number>> = [];
-
-  if (isTelegramChannelEnabled()) {
-    tasks.push(
-      sendTelegramToChats(device, waterLevelCm, event, params).catch((err) => {
-        console.error("[alerts] telegram channel error", err);
-        return 0;
-      }),
-    );
-  }
-  if (isSmsChannelEnabled()) {
-    tasks.push(
-      sendSmsToRecipients(device, waterLevelCm, event, params).catch((err) => {
-        console.error("[alerts] sms channel error", err);
-        return 0;
-      }),
-    );
-  }
-  if (isWhatsAppChannelEnabled()) {
-    tasks.push(
-      sendWhatsAppToRecipients(device, waterLevelCm, event, params).catch(
-        (err) => {
+    if (isTelegramChannelEnabled()) {
+      tasks.push(
+        sendTelegramToChats(
+          device,
+          waterLevelCm,
+          transition.thresholdType,
+          params,
+          message,
+        ).catch((err) => {
+          console.error("[alerts] telegram channel error", err);
+          return 0;
+        }),
+      );
+    }
+    if (isSmsChannelEnabled()) {
+      tasks.push(
+        sendSmsToRecipients(
+          device,
+          waterLevelCm,
+          transition.thresholdType,
+          params,
+          message,
+        ).catch((err) => {
+          console.error("[alerts] sms channel error", err);
+          return 0;
+        }),
+      );
+    }
+    if (isWhatsAppChannelEnabled()) {
+      tasks.push(
+        sendWhatsAppToRecipients(
+          device,
+          waterLevelCm,
+          transition.thresholdType,
+          params,
+          message,
+        ).catch((err) => {
           console.error("[alerts] whatsapp channel error", err);
           return 0;
-        },
-      ),
-    );
+        }),
+      );
+    }
+
+    const counts = await Promise.all(tasks);
+    alertsCreated += counts.reduce((sum, n) => sum + n, 0);
   }
 
-  const counts = await Promise.all(tasks);
-  const alertsCreated = counts.reduce((sum, n) => sum + n, 0);
-
+  const eventTypes = transitions.map((t) => t.thresholdType);
   return {
     previousStatus,
     currentStatus,
-    event,
+    event: eventTypes[eventTypes.length - 1] ?? null,
+    events: eventTypes,
     alertsCreated,
   };
 }
@@ -201,6 +233,7 @@ async function sendTelegramToChats(
   waterLevelCm: number,
   event: ThresholdType,
   params: AlertMessageParams,
+  message: string,
 ): Promise<number> {
   const chatIds = parseTelegramChatIds();
   if (chatIds.length === 0) return 0;
@@ -217,7 +250,7 @@ async function sendTelegramToChats(
         recipient: chatId,
         channel: "TELEGRAM",
         result,
-        message: `${event}: ${waterLevelCm.toFixed(1)} cm`,
+        message,
       });
       count += 1;
     } catch (err) {
@@ -232,6 +265,7 @@ async function sendSmsToRecipients(
   waterLevelCm: number,
   event: ThresholdType,
   params: AlertMessageParams,
+  message: string,
 ): Promise<number> {
   const recipients = await prisma.recipient.findMany({
     where: { active: true, smsEnabled: true },
@@ -255,7 +289,7 @@ async function sendSmsToRecipients(
             errorMessage: "Invalid Philippine mobile number for Semaphore",
             payload: { phoneNumber: recipient.phoneNumber },
           },
-          message: `${event}: ${waterLevelCm.toFixed(1)} cm`,
+          message,
         });
         count += 1;
         continue;
@@ -269,7 +303,7 @@ async function sendSmsToRecipients(
         recipient: recipient.phoneNumber,
         channel: "SMS",
         result,
-        message: `${event}: ${waterLevelCm.toFixed(1)} cm`,
+        message,
       });
       count += 1;
     } catch (err) {
@@ -284,6 +318,7 @@ async function sendWhatsAppToRecipients(
   waterLevelCm: number,
   event: ThresholdType,
   params: AlertMessageParams,
+  message: string,
 ): Promise<number> {
   const recipients = await prisma.recipient.findMany({
     where: { active: true, whatsappEnabled: true },
@@ -302,7 +337,7 @@ async function sendWhatsAppToRecipients(
         recipient: recipient.phoneNumber,
         channel: "WHATSAPP",
         result,
-        message: `${event}: ${waterLevelCm.toFixed(1)} cm`,
+        message,
       });
       count += 1;
     } catch (err) {
@@ -324,3 +359,4 @@ export async function recordThresholdAlerts(
   const result = await dispatchThresholdAlerts(device, waterLevelCm);
   return result.alertsCreated;
 }
+
