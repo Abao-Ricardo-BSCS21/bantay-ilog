@@ -1,6 +1,8 @@
 # WhatsApp Cloud API setup (Bantay Ilog)
 
-River alerts are sent **by the server** via the Meta WhatsApp Business Cloud API. The ESP32 only posts readings to `POST /api/readings` — it does **not** need to send SMS.
+WhatsApp is an **optional** channel. Add `whatsapp` to `ALERT_CHANNELS` (for example `telegram,sms,whatsapp`). Default channels are Telegram + Semaphore SMS.
+
+River WhatsApp alerts are sent **by the server** via the Meta WhatsApp Business Cloud API. The ESP32 only posts readings to `POST /api/readings` — it does **not** need to send SMS.
 
 ## 1. Meta app + WhatsApp product
 
@@ -14,7 +16,7 @@ River alerts are sent **by the server** via the Meta WhatsApp Business Cloud API
 ## 2. Environment
 
 ```bash
-ALERT_CHANNELS=whatsapp
+ALERT_CHANNELS=telegram,sms,whatsapp
 WHATSAPP_TOKEN=EAAB...
 WHATSAPP_PHONE_NUMBER_ID=1234567890
 WHATSAPP_API_VERSION=v21.0
@@ -53,7 +55,7 @@ Map:
 |-------|--------|
 | {{1}} | Device name |
 | {{2}} | Water level cm |
-| {{3}} | WARNING / CRITICAL / ALL_CLEAR |
+| {{3}} | WARNING LEVEL 1 / 2 / 3 / CRITICAL / ALL_CLEAR |
 | {{4}} | Timestamp UTC |
 
 Set `WHATSAPP_MESSAGE_MODE=text` only for testing inside an open 24-hour customer-care window.
@@ -61,7 +63,7 @@ Set `WHATSAPP_MESSAGE_MODE=text` only for testing inside an open 24-hour custome
 ## 4. Flow
 
 1. ESP32 posts `{ deviceId, distanceCm, waterLevelCm, … }` with `X-Device-Key`.
-2. Server detects NORMAL→WARNING / →CRITICAL (and optional ALL_CLEAR).
+2. Server detects upward steps NORMAL→WARNING_1 / →WARNING_2 / →WARNING_3 / →CRITICAL (and optional ALL_CLEAR).
 3. Server WhatsApps each recipient with `whatsappEnabled=true`.
 4. Rows appear on **Alerts** with `channel=WHATSAPP` and delivery status.
 

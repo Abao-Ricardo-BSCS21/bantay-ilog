@@ -15,7 +15,12 @@ model Device {
   apiKeyHash       String
   apiKeyPrefix     String
   mountingHeightCm Float      @default(400)
-  warningCm        Float      @default(250)
+  /// Warning Level 1 (lowest alert band)
+  warning1Cm       Float      @default(200)
+  /// Warning Level 2
+  warning2Cm       Float      @default(250)
+  /// Warning Level 3 (below critical)
+  warning3Cm       Float      @default(285)
   criticalCm       Float      @default(320)
   offlineMinutes   Int        @default(15)
   active           Boolean    @default(true)
@@ -50,8 +55,8 @@ model Recipient {
   active          Boolean  @default(true)
   /// Receive server-side WhatsApp alerts (default on)
   whatsappEnabled Boolean  @default(true)
-  /// Legacy device SMS path (default off — server WhatsApp is preferred)
-  smsEnabled      Boolean  @default(false)
+  /// Receive server-side Semaphore SMS (default on)
+  smsEnabled      Boolean  @default(true)
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
@@ -69,7 +74,7 @@ model Alert {
   source            AlertSource    @default(SERVER)
   channel           AlertChannel   @default(WHATSAPP)
   message           String?        @db.VarChar(320)
-  /// Graph API wamid or dry-run id
+  /// Graph API wamid, Telegram message_id, Semaphore message_id, or dry-run id
   providerMessageId String?
   errorMessage      String?        @db.VarChar(500)
   /// JSON payload that was (or would be) sent — useful for dry-run demos
@@ -92,7 +97,9 @@ model AppSetting {
 }
 
 enum ThresholdType {
-  WARNING
+  WARNING_1
+  WARNING_2
+  WARNING_3
   CRITICAL
   ALL_CLEAR
 }
@@ -112,4 +119,5 @@ enum AlertSource {
 enum AlertChannel {
   SMS
   WHATSAPP
+  TELEGRAM
 }

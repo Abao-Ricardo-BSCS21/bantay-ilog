@@ -11,7 +11,9 @@
   --brand: #3ecfad;
   --brand-deep: #1f8f78;
   --normal: #2fbb84;
-  --warning: #e0a23a;
+  --warning-1: #d4c84a;
+  --warning-2: #e0a23a;
+  --warning-3: #e07830;
   --critical: #e0553d;
   --accent-river: #4eb6d4;
   --shadow-soft: 0 18px 50px rgba(0, 0, 0, 0.28);

@@ -1,5 +1,9 @@
 import type { Device, Reading } from "@prisma/client";
-import { statusForLevel, type LevelStatus } from "@/lib/thresholds";
+import {
+  deviceThresholds,
+  statusForLevel,
+  type LevelStatus,
+} from "@/lib/thresholds";
 
 export type DeviceStatusView = {
   online: boolean;
@@ -29,7 +33,10 @@ export function deviceOnlineStatus(
 
 export function readingStatus(
   reading: Pick<Reading, "waterLevelCm">,
-  device: Pick<Device, "warningCm" | "criticalCm">,
+  device: Pick<
+    Device,
+    "warning1Cm" | "warning2Cm" | "warning3Cm" | "criticalCm"
+  >,
 ): LevelStatus {
-  return statusForLevel(reading.waterLevelCm, device.warningCm, device.criticalCm);
+  return statusForLevel(reading.waterLevelCm, deviceThresholds(device));
 }

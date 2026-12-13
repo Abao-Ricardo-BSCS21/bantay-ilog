@@ -53,7 +53,9 @@ export async function GET(req: Request) {
           const payload = {
             deviceId: device.deviceId,
             name: device.name,
-            warningCm: device.warningCm,
+            warning1Cm: device.warning1Cm,
+            warning2Cm: device.warning2Cm,
+            warning3Cm: device.warning3Cm,
             criticalCm: device.criticalCm,
             latest: latest
               ? {
