@@ -1,9 +1,10 @@
 import { generateDeviceApiKey } from "@/lib/api-keys";
 import { requireAdminSession } from "@/lib/auth";
-import { handleRouteError, jsonOk } from "@/lib/http";
+import { handleRouteError, jsonError, jsonOk } from "@/lib/http";
 import { prisma } from "@/lib/prisma";
 import { deviceOnlineStatus } from "@/lib/readings";
-import { deviceCreateSchema } from "@/lib/validators";
+import { effectiveNearWarningCm } from "@/lib/thresholds";
+import { deviceCreateSchema, resolvedThresholds } from "@/lib/validators";
 
 export async function GET() {
   try {
@@ -28,6 +29,7 @@ export async function GET() {
           location: d.location,
           apiKeyPrefix: d.apiKeyPrefix,
           mountingHeightCm: d.mountingHeightCm,
+          nearWarningCm: effectiveNearWarningCm(d.warningCm, d.nearWarningCm),
           warningCm: d.warningCm,
           criticalCm: d.criticalCm,
           offlineMinutes: d.offlineMinutes,
@@ -48,6 +50,13 @@ export async function POST(req: Request) {
     await requireAdminSession();
     const body = deviceCreateSchema.parse(await req.json());
     const key = generateDeviceApiKey();
+    const thresholds = resolvedThresholds(body);
+    if (thresholds.error) return jsonError(thresholds.error);
+
+    const warningCm = thresholds.warningCm;
+    const nearWarningCm =
+      thresholds.nearWarningCm ??
+      effectiveNearWarningCm(warningCm, null);
 
     const device = await prisma.device.create({
       data: {
@@ -57,8 +66,9 @@ export async function POST(req: Request) {
         apiKeyHash: key.hash,
         apiKeyPrefix: key.prefix,
         mountingHeightCm: body.mountingHeightCm ?? 400,
-        warningCm: body.warningCm ?? 250,
-        criticalCm: body.criticalCm ?? 320,
+        nearWarningCm,
+        warningCm,
+        criticalCm: thresholds.criticalCm,
         offlineMinutes: body.offlineMinutes ?? 15,
       },
     });

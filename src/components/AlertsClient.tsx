@@ -1,29 +1,50 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { format } from "date-fns";
 import { StatusBadge } from "@/components/StatusBadge";
+import type { LevelStatus } from "@/lib/thresholds";
+
+type ThresholdFilter = "ALL" | "NEAR_WARNING" | "WARNING" | "CRITICAL" | "ALL_CLEAR";
+type ChannelFilter = "ALL" | "TELEGRAM" | "SMS" | "WHATSAPP";
 
 type AlertRow = {
   id: string;
   deviceId: string | null;
   deviceName: string | null;
   waterLevelCm: number;
-  thresholdType: "WARNING" | "CRITICAL" | "ALL_CLEAR";
+  thresholdType: "NEAR_WARNING" | "WARNING" | "CRITICAL" | "ALL_CLEAR";
   thresholdCm: number;
   recipientPhone: string;
   status: "RECORDED" | "SENT" | "FAILED" | "SKIPPED";
   source: "DEVICE" | "SERVER";
-  channel: "SMS" | "WHATSAPP";
+  channel: "SMS" | "WHATSAPP" | "TELEGRAM";
   message: string | null;
   providerMessageId: string | null;
   errorMessage: string | null;
   createdAt: string;
 };
 
+const TYPE_FILTERS: Array<{ id: ThresholdFilter; label: string }> = [
+  { id: "ALL", label: "All levels" },
+  { id: "NEAR_WARNING", label: "Near warning" },
+  { id: "WARNING", label: "Warning" },
+  { id: "CRITICAL", label: "Critical" },
+  { id: "ALL_CLEAR", label: "All clear" },
+];
+
+const CHANNEL_FILTERS: Array<{ id: ChannelFilter; label: string }> = [
+  { id: "ALL", label: "All channels" },
+  { id: "TELEGRAM", label: "Telegram" },
+  { id: "SMS", label: "SMS" },
+  { id: "WHATSAPP", label: "WhatsApp" },
+];
+
 export function AlertsClient() {
   const [alerts, setAlerts] = useState<AlertRow[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [typeFilter, setTypeFilter] = useState<ThresholdFilter>("ALL");
+  const [channelFilter, setChannelFilter] = useState<ChannelFilter>("ALL");
 
   useEffect(() => {
     let cancelled = false;
@@ -47,6 +68,16 @@ export function AlertsClient() {
     };
   }, []);
 
+  const visible = useMemo(
+    () =>
+      alerts.filter((a) => {
+        if (typeFilter !== "ALL" && a.thresholdType !== typeFilter) return false;
+        if (channelFilter !== "ALL" && a.channel !== channelFilter) return false;
+        return true;
+      }),
+    [alerts, typeFilter, channelFilter],
+  );
+
   return (
     <div className="space-y-4">
       <div>
@@ -54,14 +85,27 @@ export function AlertsClient() {
           Alert history
         </h1>
         <p className="mt-1 text-[var(--text-muted)]">
-          Server WhatsApp deliveries (default) and legacy device SMS reports when
-          enabled.
+          Server deliveries (Telegram, Semaphore SMS, WhatsApp) and legacy device
+          SMS reports when ingest is enabled.
         </p>
       </div>
 
       {error ? (
         <div className="panel p-4 text-[var(--critical)]">{error}</div>
       ) : null}
+
+      <div className="flex flex-col gap-2">
+        <FilterRow
+          items={TYPE_FILTERS}
+          value={typeFilter}
+          onChange={setTypeFilter}
+        />
+        <FilterRow
+          items={CHANNEL_FILTERS}
+          value={channelFilter}
+          onChange={setChannelFilter}
+        />
+      </div>
 
       <div className="panel table-wrap p-2 sm:p-4">
         <table className="data">
@@ -77,21 +121,23 @@ export function AlertsClient() {
             </tr>
           </thead>
           <tbody>
-            {alerts.length === 0 ? (
+            {visible.length === 0 ? (
               <tr>
                 <td colSpan={7} className="text-[var(--text-muted)]">
                   No alerts yet.
                 </td>
               </tr>
             ) : (
-              alerts.map((a) => (
+              visible.map((a) => (
                 <tr key={a.id}>
                   <td className="whitespace-nowrap">
                     {format(new Date(a.createdAt), "yyyy-MM-dd HH:mm")}
                   </td>
                   <td>{a.waterLevelCm.toFixed(1)} cm</td>
                   <td>
-                    <StatusBadge status={a.thresholdType} />{" "}
+                    <StatusBadge
+                      status={a.thresholdType as LevelStatus | "ALL_CLEAR"}
+                    />{" "}
                     <span className="text-[var(--text-muted)]">
                       ({a.thresholdCm} cm)
                     </span>
@@ -124,6 +170,35 @@ export function AlertsClient() {
           </tbody>
         </table>
       </div>
+    </div>
+  );
+}
+
+function FilterRow<T extends string>({
+  items,
+  value,
+  onChange,
+}: {
+  items: Array<{ id: T; label: string }>;
+  value: T;
+  onChange: (id: T) => void;
+}) {
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {items.map((item) => (
+        <button
+          key={item.id}
+          type="button"
+          className={`rounded-full border px-3 py-1 text-xs font-semibold ${
+            value === item.id
+              ? "border-[var(--brand)] bg-[var(--brand)] text-[#062019]"
+              : "border-[var(--line)] text-[var(--text-muted)]"
+          }`}
+          onClick={() => onChange(item.id)}
+        >
+          {item.label}
+        </button>
+      ))}
     </div>
   );
 }

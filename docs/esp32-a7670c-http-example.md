@@ -6,10 +6,10 @@ Keep payloads tiny for `AT+HTTPDATA`. Example body (~90 bytes):
 {"deviceId":"capiz-roxas-01","distanceCm":150,"waterLevelCm":250,"batteryV":12.4}
 ```
 
-## Alerting note (WhatsApp)
+## Alerting note (server-side)
 
-**The ESP32 should only post readings.** Threshold WhatsApp alerts are sent by the server.  
-`GET /api/config` returns `smsEnabled: false` by default — skip SMS (`AT+CMGS`) unless you explicitly set `ALERT_CHANNELS` to include `sms`.
+**The ESP32 should only post readings.** Threshold alerts (Telegram / Semaphore SMS / optional WhatsApp) are sent by the server.  
+`GET /api/config` returns `smsEnabled: false` by default — skip modem SMS (`AT+CMGS`) unless you set `DEVICE_SMS_INGEST=true`.
 
 ## AT command sequence (cellular data)
 
@@ -36,8 +36,8 @@ AT+HTTPTERM
 waterLevelCm = mountingHeightCm - distanceCm
 ```
 
-Pull `mountingHeightCm`, `warningCm`, `criticalCm` from `GET /api/config` with the same `X-Device-Key`. Recipient SMS lists are empty when `smsEnabled` is false.
+Pull `mountingHeightCm`, `nearWarningCm`, `warningCm`, `criticalCm` from `GET /api/config` with the same `X-Device-Key`. Recipient SMS lists are empty when `smsEnabled` is false.
 
-## Legacy SMS (optional)
+## Legacy device SMS (optional)
 
-Only if `ALERT_CHANNELS` includes `sms` and you still send SMS from the modem: after `AT+CMGS`, you may POST `/api/alerts` with `status: "SENT"` or `"FAILED"`. Prefer server WhatsApp instead — see `docs/whatsapp-setup.md`.
+Only if `DEVICE_SMS_INGEST=true` and you still send SMS from the modem: after `AT+CMGS`, you may POST `/api/alerts` with `status: "SENT"` or `"FAILED"`. Prefer server Telegram / Semaphore instead.

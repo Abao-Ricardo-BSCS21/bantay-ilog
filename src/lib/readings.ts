@@ -29,7 +29,12 @@ export function deviceOnlineStatus(
 
 export function readingStatus(
   reading: Pick<Reading, "waterLevelCm">,
-  device: Pick<Device, "warningCm" | "criticalCm">,
+  device: Pick<Device, "warningCm" | "criticalCm" | "nearWarningCm">,
 ): LevelStatus {
-  return statusForLevel(reading.waterLevelCm, device.warningCm, device.criticalCm);
+  return statusForLevel(
+    reading.waterLevelCm,
+    device.warningCm,
+    device.criticalCm,
+    device.nearWarningCm,
+  );
 }

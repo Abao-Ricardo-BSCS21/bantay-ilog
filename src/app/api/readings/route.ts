@@ -4,6 +4,7 @@ import { authenticateDevice } from "@/lib/device-auth";
 import { handleRouteError, jsonError, jsonOk } from "@/lib/http";
 import { prisma } from "@/lib/prisma";
 import { deviceOnlineStatus, readingStatus } from "@/lib/readings";
+import { effectiveNearWarningCm } from "@/lib/thresholds";
 import { readingIngestSchema } from "@/lib/validators";
 import { NextRequest } from "next/server";
 
@@ -100,6 +101,10 @@ export async function GET(req: NextRequest) {
         deviceId: device.deviceId,
         name: device.name,
         location: device.location,
+        nearWarningCm: effectiveNearWarningCm(
+          device.warningCm,
+          device.nearWarningCm,
+        ),
         warningCm: device.warningCm,
         criticalCm: device.criticalCm,
         mountingHeightCm: device.mountingHeightCm,

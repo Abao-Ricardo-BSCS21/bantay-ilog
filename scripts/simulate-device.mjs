@@ -3,8 +3,8 @@
  * Simulate an ESP32 posting readings so the dashboard / WhatsApp dry-run
  * path can be demoed without hardware.
  *
- * By default the device ONLY posts readings. Server sends WhatsApp on
- * threshold crossings (smsEnabled=false in GET /api/config).
+ * By default the device ONLY posts readings. Server sends Telegram / SMS
+ * on threshold crossings (device smsEnabled ingest is false).
  *
  * Usage:
  *   DEVICE_KEY=blk_... npm run simulate
@@ -27,6 +27,7 @@ if (!DEVICE_KEY) {
 }
 
 let t = 0;
+let nearWarningCm = 200;
 let warningCm = 250;
 let criticalCm = 320;
 let smsEnabled = false;
@@ -37,6 +38,7 @@ async function pullConfig() {
   });
   const json = await res.json();
   if (res.ok) {
+    nearWarningCm = json.nearWarningCm ?? nearWarningCm;
     warningCm = json.warningCm ?? warningCm;
     criticalCm = json.criticalCm ?? criticalCm;
     smsEnabled = Boolean(json.smsEnabled);
@@ -44,7 +46,7 @@ async function pullConfig() {
   console.log("Config pull:", res.status, JSON.stringify(json));
   if (!smsEnabled) {
     console.log(
-      "smsEnabled=false — simulator will not POST /api/alerts (server WhatsApp handles alerts).",
+      "Device SMS ingest off — simulator will not POST /api/alerts (server Telegram/SMS handles alerts).",
     );
   }
 }
@@ -88,8 +90,8 @@ async function tick() {
   t += 1;
   let waterLevelCm;
   if (SURGE && t <= 3) {
-    // Start below warning, then cross into WARNING to trigger server WhatsApp
-    waterLevelCm = t === 1 ? warningCm - 20 : warningCm + 5 + t;
+    // Start below near-warning, then jump to WARNING to trigger server alerts
+    waterLevelCm = t === 1 ? nearWarningCm - 20 : warningCm + 5 + t;
   } else {
     const wave = Math.sin(t / 6) * 20;
     const surge = t % 40 > 30 ? (t % 40 - 30) * 8 : 0;

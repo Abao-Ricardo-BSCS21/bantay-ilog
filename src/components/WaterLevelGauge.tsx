@@ -1,15 +1,17 @@
 "use client";
 
 import type { LevelStatus } from "@/lib/thresholds";
-import { statusColor } from "@/lib/thresholds";
+import { statusColor, statusLabel } from "@/lib/thresholds";
 
 export function WaterLevelGauge({
   waterLevelCm,
+  nearWarningCm,
   warningCm,
   criticalCm,
   status,
 }: {
   waterLevelCm: number | null;
+  nearWarningCm: number;
   warningCm: number;
   criticalCm: number;
   status: LevelStatus;
@@ -40,7 +42,7 @@ export function WaterLevelGauge({
               style={{ background: color }}
             />
             <span style={{ color }} className="font-semibold">
-              {status}
+              {statusLabel(status)}
             </span>
           </div>
         </div>
@@ -65,7 +67,11 @@ export function WaterLevelGauge({
         </div>
       </div>
 
-      <div className="relative z-10 mt-6 grid gap-3 text-sm text-[var(--text-muted)] sm:grid-cols-2">
+      <div className="relative z-10 mt-6 grid gap-3 text-sm text-[var(--text-muted)] sm:grid-cols-3">
+        <div className="rounded-xl border border-[var(--line)] bg-black/15 px-3 py-2">
+          Near warning ≥{" "}
+          <strong className="text-[var(--near-warning)]">{nearWarningCm} cm</strong>
+        </div>
         <div className="rounded-xl border border-[var(--line)] bg-black/15 px-3 py-2">
           Warning ≥ <strong className="text-[var(--warning)]">{warningCm} cm</strong>
         </div>

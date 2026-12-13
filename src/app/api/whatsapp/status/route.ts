@@ -3,6 +3,7 @@ import { describeWhatsAppConfig } from "@/lib/alerts/whatsapp";
 import { requireAdminSession } from "@/lib/auth";
 import { handleRouteError, jsonOk } from "@/lib/http";
 
+/** @deprecated Prefer GET /api/alerts/status */
 export async function GET() {
   try {
     await requireAdminSession();

@@ -22,7 +22,7 @@ export async function POST(req: NextRequest) {
         ok: true,
         ignored: true,
         reason:
-          "SMS channel disabled (ALERT_CHANNELS defaults to whatsapp). ESP32 should only POST /api/readings; server sends WhatsApp.",
+          "Device SMS ingest disabled (set DEVICE_SMS_INGEST=true to record modem SMS). ESP32 should only POST /api/readings; server sends Telegram / Semaphore SMS.",
         smsEnabled: false,
       });
     }

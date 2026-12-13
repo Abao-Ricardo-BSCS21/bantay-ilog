@@ -1,6 +1,6 @@
 # Bantay Ilog
 
-**Bantay Ilog** is a solar-powered ESP32 river water-level monitoring system for Capiz / Roxas City, Philippines. An **HC-SR04** ultrasonic sensor measures distance to the water surface; an **A7670C** 4G LTE modem posts tiny JSON readings over HTTP. A **Next.js** dashboard shows live levels (SSE), trends, alert history, and threshold / recipient settings. **WhatsApp** alerts fire server-side via the Meta WhatsApp Business Cloud API when levels cross warning or critical thresholds.
+**Bantay Ilog** is a solar-powered ESP32 river water-level monitoring system for Capiz / Roxas City, Philippines. An **HC-SR04** ultrasonic sensor measures distance to the water surface; an **A7670C** 4G LTE modem posts tiny JSON readings over HTTP. A **Next.js** dashboard shows live levels (SSE), trends, alert history, and threshold / recipient settings. Server-side alerts fire on every **upward** step (**Near warning** → **Warning** → **Critical**) via **Telegram** and **Semaphore SMS** (WhatsApp remains optional).
 
 ```mermaid
 flowchart LR
@@ -17,26 +17,29 @@ flowchart LR
   subgraph Cloud["Backend"]
     API["Next.js API<br/>POST /api/readings"]
     DB[(MySQL + Prisma)]
-    WA["Meta WhatsApp<br/>Cloud API"]
+    TG["Telegram Bot API"]
+    SMS["Semaphore SMS"]
     Dash["Dashboard<br/>SSE + charts"]
     API --> DB
-    API --> WA
+    API --> TG
+    API --> SMS
     DB --> Dash
   end
 
   Modem -->|"HTTPS JSON<br/>X-Device-Key"| API
-  WA -->|"WARNING / CRITICAL / ALL_CLEAR"| Recipients["Recipients +63…"]
+  TG -->|"NEAR_WARNING / WARNING / CRITICAL / ALL_CLEAR"| Chats["Telegram chats"]
+  SMS -->|"same events"| Recipients["Recipients +63…"]
 ```
 
 ## Features
 
 - **Device ingest** — `POST /api/readings` with `X-Device-Key` (ESP32 / A7670C AT+HTTP or Wi‑Fi)
-- **Live dashboard** — gauge, Normal / Warning / Critical status, online/offline, battery & signal, 24h / 7d trend chart, ~8s poll + SSE
-- **WhatsApp alerts** — server detects threshold transitions (cooldown + optional `ALL_CLEAR`), sends via Meta Cloud API (dry-run supported); history shows channel + delivery status
-- **Settings** — thresholds, WhatsApp recipients (`+63…`), WhatsApp config status + test send, device API keys
-- **Device config sync** — `GET /api/config` (`smsEnabled=false` by default)
+- **Live dashboard** — gauge, Normal / Near warning / Warning / Critical status, online/offline, battery & signal, 24h / 7d trend chart, ~8s poll + SSE
+- **Server alerts** — upward steps (including jumps straight to a higher level), per-device+level cooldown, optional `ALL_CLEAR`; Telegram + Semaphore SMS by default, WhatsApp optional; history stores **per-channel** delivery
+- **Settings** — `nearWarningCm < warningCm < criticalCm`, recipients (SMS / WhatsApp toggles), channel status (no secrets) + **Send test alert** per channel, device API keys
+- **Device config sync** — `GET /api/config` (`smsEnabled=false` unless `DEVICE_SMS_INGEST=true`)
 - **Admin login** — single user from `ADMIN_*` env vars
-- **Legacy SMS path** — device-reported SMS via `POST /api/alerts` is **disabled by default**; enable only if `ALERT_CHANNELS` includes `sms`
+- **Legacy device SMS** — modem `POST /api/alerts` is off unless `DEVICE_SMS_INGEST=true`. `ALERT_CHANNELS=sms` means **Semaphore**, not the ESP32.
 
 ## Stack
 
@@ -45,7 +48,7 @@ flowchart LR
 | App | Next.js 15 (App Router), TypeScript, Tailwind CSS v4, Recharts |
 | DB | MySQL + Prisma |
 | Auth | JWT cookie session from `ADMIN_*` / `AUTH_SECRET` |
-| Alerts | Meta WhatsApp Business Cloud API (server-side) |
+| Alerts | Telegram Bot API, Semaphore SMS, optional Meta WhatsApp |
 | Field | ESP32 + HC-SR04 + SIMCom A7670C (solar) |
 
 ## Quick start
@@ -65,8 +68,7 @@ mysql -u root -e "
 ```bash
 cp .env.example .env
 # Edit DATABASE_URL, ADMIN_*, AUTH_SECRET
-# WhatsApp: leave WHATSAPP_DRY_RUN=true for demos, or set WHATSAPP_TOKEN + WHATSAPP_PHONE_NUMBER_ID
-# See docs/whatsapp-setup.md
+# Telegram + Semaphore default to DRY_RUN=true (safe demos). See docs below.
 ```
 
 **Never commit `.env`.** Only `.env.example` belongs in git.
@@ -93,7 +95,7 @@ Open [http://localhost:3000](http://localhost:3000) — default admin credential
 
 ```bash
 DEVICE_ID=capiz-roxas-01 DEVICE_KEY='blk_...' npm run simulate
-# Force a warning crossing (triggers dry-run WhatsApp rows):
+# Force a warning crossing (triggers dry-run Telegram / SMS rows):
 SURGE=1 DEVICE_KEY='blk_...' npm run simulate
 ```
 
@@ -126,6 +128,34 @@ cloudflared tunnel --url http://localhost:3000
 
 Use the printed `https://….trycloudflare.com` URL the same way; add `*.trycloudflare.com` to `allowedDevOrigins` if needed.
 
+## Alert channels
+
+`ALERT_CHANNELS` is a comma-separated list of `telegram`, `sms` (Semaphore), and `whatsapp`. Default: `telegram,sms`. A failure in one channel does not block the others; each delivery is stored as its own alert row.
+
+### Telegram (step by step)
+
+1. Open Telegram and message **@BotFather**.
+2. Send `/newbot`, pick a name and a username ending in `bot`.
+3. Copy the token into `TELEGRAM_BOT_TOKEN`.
+4. Message your bot (or add it to a group and send a message there).
+5. Open `https://api.telegram.org/bot<TOKEN>/getUpdates` in a browser.
+6. Copy `chat.id` (users are positive; groups are often negative like `-100…`) into `TELEGRAM_CHAT_IDS` (comma-separated for several chats).
+7. Set `TELEGRAM_DRY_RUN=false` when you want live sends. Optional: `APP_URL` for a dashboard link in the message.
+
+Full walkthrough: [docs/telegram-setup.md](docs/telegram-setup.md).
+
+### Semaphore SMS (step by step)
+
+1. Sign up at [semaphore.co](https://www.semaphore.co) and buy credits.
+2. Copy the dashboard **API key** into `SEMAPHORE_API_KEY`.
+3. Optionally request a **Sender Name**, wait for approval, then set `SEMAPHORE_SENDER_NAME`. Leave it empty to omit the field (Semaphore uses the account default).
+4. In Settings, add Philippine mobiles (`09xx` or `+639xx`) and leave **SMS** on.
+5. Set `SEMAPHORE_DRY_RUN=false` for live sends. Test alerts do **not** start with the word `TEST` (Semaphore silently drops those).
+
+Full walkthrough: [docs/semaphore-setup.md](docs/semaphore-setup.md).
+
+WhatsApp remains available — add `whatsapp` to `ALERT_CHANNELS` and follow [docs/whatsapp-setup.md](docs/whatsapp-setup.md).
+
 ## Environment variables
 
 | Variable | Required | Description |
@@ -137,9 +167,17 @@ Use the printed `https://….trycloudflare.com` URL the same way; add `*.tryclou
 | `NEXT_PUBLIC_APP_NAME` | no | UI title (default Bantay Ilog) |
 | `NEXT_PUBLIC_APP_LOCATION` | no | Location subtitle |
 | `OFFLINE_MINUTES_DEFAULT` | no | Default offline threshold minutes |
-| `ALERT_CHANNELS` | no | Comma-separated; default `whatsapp`. Add `sms` for legacy device SMS |
-| `ALERT_COOLDOWN_MINUTES` | no | Minutes before same WARNING/CRITICAL/ALL_CLEAR can fire again |
-| `ALERT_ALL_CLEAR` | no | `true`/`false` — WhatsApp when level returns to normal |
+| `APP_URL` | no | Public dashboard URL (linked in Telegram alerts) |
+| `ALERT_CHANNELS` | no | Comma-separated `telegram`, `sms`, `whatsapp`. Default `telegram,sms` |
+| `ALERT_COOLDOWN_MINUTES` | no | Minutes before the same level can fire again per device |
+| `ALERT_ALL_CLEAR` | no | `true`/`false` — notify when level returns to normal |
+| `DEVICE_SMS_INGEST` | no | `true` — record ESP32 modem SMS via `POST /api/alerts` |
+| `TELEGRAM_BOT_TOKEN` | for live TG | Bot token from @BotFather |
+| `TELEGRAM_CHAT_IDS` | for live TG | Comma-separated chat ids (users or groups) |
+| `TELEGRAM_DRY_RUN` | no | `true` — log payload, record SENT with dry-run id |
+| `SEMAPHORE_API_KEY` | for live SMS | Semaphore dashboard API key |
+| `SEMAPHORE_SENDER_NAME` | no | Approved sender name; omitted when empty |
+| `SEMAPHORE_DRY_RUN` | no | `true` — log payload, record SENT with dry-run id |
 | `WHATSAPP_TOKEN` | for live WA | Meta permanent access token |
 | `WHATSAPP_PHONE_NUMBER_ID` | for live WA | WhatsApp Phone number ID |
 | `WHATSAPP_API_VERSION` | no | Graph API version (default `v21.0`) |
@@ -155,13 +193,14 @@ Use the printed `https://….trycloudflare.com` URL the same way; add `*.tryclou
 | POST | `/api/auth/login` | — | Admin login |
 | POST | `/api/auth/logout` | session | Logout |
 | GET | `/api/auth/me` | session | Current admin |
-| POST | `/api/readings` | `X-Device-Key` | Ingest reading (may WhatsApp) |
+| POST | `/api/readings` | `X-Device-Key` | Ingest reading (may alert) |
 | GET | `/api/readings?range=24h\|7d` | session | Dashboard data |
-| POST | `/api/alerts` | `X-Device-Key` | Legacy SMS result (ignored unless SMS enabled) |
+| POST | `/api/alerts` | `X-Device-Key` | Legacy device SMS result (ignored unless `DEVICE_SMS_INGEST`) |
 | GET | `/api/alerts` | session | Alert history (channel + delivery) |
-| POST | `/api/alerts/test` | session | Send test WhatsApp |
-| GET | `/api/whatsapp/status` | session | WhatsApp config status |
-| GET | `/api/config` | `X-Device-Key` | Thresholds + `smsEnabled` |
+| POST | `/api/alerts/test` | session | Test send (`channel`: `telegram` \| `sms` \| `whatsapp`) |
+| GET | `/api/alerts/status` | session | Channel config (no secrets) |
+| GET | `/api/whatsapp/status` | session | WhatsApp config status (legacy) |
+| GET | `/api/config` | `X-Device-Key` | Thresholds + `smsEnabled` (device ingest) |
 | GET/POST | `/api/devices` | session | List / create devices |
 | PATCH/DELETE | `/api/devices/[id]` | session | Update / delete |
 | POST | `/api/devices/[id]/rotate-key` | session | New API key |
@@ -190,13 +229,13 @@ curl -sS -X POST http://localhost:3000/api/readings \
 
 | Model | Role |
 | --- | --- |
-| `devices` | `deviceId`, name, location, API key hash/prefix, `mountingHeightCm`, `warningCm`, `criticalCm`, `offlineMinutes` |
+| `devices` | `deviceId`, name, location, API key hash/prefix, `mountingHeightCm`, `nearWarningCm` (null → 80% of warning), `warningCm`, `criticalCm`, `offlineMinutes` |
 | `readings` | `distanceCm`, `waterLevelCm`, `batteryV`, `signalRssi`, `recordedAt` |
 | `recipients` | `phoneNumber` (`+63…`), label, `whatsappEnabled`, `smsEnabled` |
-| `alerts` | level, `thresholdType` (WARNING / CRITICAL / ALL_CLEAR), `channel` (WHATSAPP / SMS), status, `providerMessageId`, `requestPayload` |
+| `alerts` | level, `thresholdType` (NEAR_WARNING / WARNING / CRITICAL / ALL_CLEAR), `channel` (TELEGRAM / SMS / WHATSAPP), status, `providerMessageId`, `requestPayload` |
 | `app_settings` | extensible JSON blob |
 
-Migrations live in `prisma/migrations/` (includes `20261213051104_whatsapp_alert_channel`).
+Migrations live in `prisma/migrations/` (includes `20261213200000_near_warning_telegram_sms`).
 
 ## Project structure
 
@@ -218,7 +257,7 @@ src/middleware.ts           session gate
 
 ![WhatsApp alert history](docs/screenshots/whatsapp-alerts.png)
 
-WhatsApp setup guide: [docs/whatsapp-setup.md](docs/whatsapp-setup.md).
+Setup guides: [Telegram](docs/telegram-setup.md) · [Semaphore SMS](docs/semaphore-setup.md) · [WhatsApp](docs/whatsapp-setup.md).
 
 ## Hardware notes
 

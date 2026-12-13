@@ -1,6 +1,8 @@
 # WhatsApp Cloud API setup (Bantay Ilog)
 
-River alerts are sent **by the server** via the Meta WhatsApp Business Cloud API. The ESP32 only posts readings to `POST /api/readings` — it does **not** need to send SMS.
+WhatsApp is an **optional** channel. Add `whatsapp` to `ALERT_CHANNELS` (for example `telegram,sms,whatsapp`). Default channels are Telegram + Semaphore SMS.
+
+River WhatsApp alerts are sent **by the server** via the Meta WhatsApp Business Cloud API. The ESP32 only posts readings to `POST /api/readings` — it does **not** need to send SMS.
 
 ## 1. Meta app + WhatsApp product
 
@@ -14,7 +16,7 @@ River alerts are sent **by the server** via the Meta WhatsApp Business Cloud API
 ## 2. Environment
 
 ```bash
-ALERT_CHANNELS=whatsapp
+ALERT_CHANNELS=telegram,sms,whatsapp
 WHATSAPP_TOKEN=EAAB...
 WHATSAPP_PHONE_NUMBER_ID=1234567890
 WHATSAPP_API_VERSION=v21.0

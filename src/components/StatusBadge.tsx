@@ -1,4 +1,4 @@
-import type { LevelStatus } from "@/lib/thresholds";
+import { statusLabel, type LevelStatus } from "@/lib/thresholds";
 
 type BadgeStatus = LevelStatus | "ONLINE" | "OFFLINE" | "ALL_CLEAR";
 
@@ -15,6 +15,11 @@ const styles: Record<
     background: "rgba(78,182,212,0.16)",
     color: "#9adcf0",
     borderColor: "rgba(78,182,212,0.4)",
+  },
+  NEAR_WARNING: {
+    background: "rgba(212,200,74,0.18)",
+    color: "#f5e98a",
+    borderColor: "rgba(212,200,74,0.45)",
   },
   WARNING: {
     background: "rgba(224,162,58,0.16)",
@@ -42,9 +47,9 @@ export function StatusBadge({ status }: { status: BadgeStatus }) {
   return (
     <span
       className="inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold tracking-wide"
-      style={styles[status]}
+      style={styles[status] ?? styles.NORMAL}
     >
-      {status}
+      {statusLabel(status)}
     </span>
   );
 }

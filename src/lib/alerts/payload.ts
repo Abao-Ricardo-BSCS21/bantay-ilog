@@ -1,19 +1,72 @@
+import { appDashboardUrl } from "@/lib/alerts/channels";
 import type { LevelStatus } from "@/lib/thresholds";
 
-export type AlertEventKind = "WARNING" | "CRITICAL" | "ALL_CLEAR";
+export type AlertEventKind = "NEAR_WARNING" | "WARNING" | "CRITICAL" | "ALL_CLEAR";
 
-export type WhatsAppAlertParams = {
+export type AlertMessageParams = {
   deviceName: string;
   waterLevelCm: number;
   status: AlertEventKind | LevelStatus;
   thresholdCm: number;
   recordedAt: Date;
   location?: string | null;
+  distanceCm?: number | null;
+  dashboardUrl?: string | null;
 };
+
+/** @deprecated Use AlertMessageParams — kept for WhatsApp call sites */
+export type WhatsAppAlertParams = AlertMessageParams;
+
+const MANILA_TZ = "Asia/Manila";
+
+export function formatManilaDateTime(date: Date): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: MANILA_TZ,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  }).formatToParts(date);
+  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
+  return `${get("year")}-${get("month")}-${get("day")} ${get("hour")}:${get("minute")}:${get("second")} PHT`;
+}
+
+export function statusEmoji(status: string): string {
+  switch (status) {
+    case "CRITICAL":
+      return "🔴";
+    case "WARNING":
+      return "🟠";
+    case "NEAR_WARNING":
+      return "🟡";
+    case "ALL_CLEAR":
+    case "NORMAL":
+      return "✅";
+    default:
+      return "ℹ️";
+  }
+}
+
+export function eventHeadline(status: string): string {
+  if (status === "ALL_CLEAR" || status === "NORMAL") return "ALL CLEAR";
+  if (status === "NEAR_WARNING") return "NEAR WARNING";
+  return String(status);
+}
+
+export function resolveDashboardUrl(params: AlertMessageParams): string | null {
+  return params.dashboardUrl ?? appDashboardUrl();
+}
+
+function utcTime(date: Date): string {
+  return date.toISOString().replace("T", " ").slice(0, 19) + " UTC";
+}
 
 /** Human-readable body used in text mode (24h session window) and dry-run logs. */
 export function buildPlainTextAlert(params: WhatsAppAlertParams): string {
-  const time = params.recordedAt.toISOString().replace("T", " ").slice(0, 19) + " UTC";
+  const time = utcTime(params.recordedAt);
   const place = params.location ? ` (${params.location})` : "";
 
   if (params.status === "ALL_CLEAR" || params.status === "NORMAL") {
@@ -26,7 +79,7 @@ export function buildPlainTextAlert(params: WhatsAppAlertParams): string {
   }
 
   return [
-    `Bantay Ilog — ${params.status}`,
+    `Bantay Ilog — ${eventHeadline(params.status)}`,
     `${params.deviceName}${place}`,
     `Water level: ${params.waterLevelCm.toFixed(1)} cm`,
     `Threshold: ${params.thresholdCm} cm`,
@@ -35,19 +88,76 @@ export function buildPlainTextAlert(params: WhatsAppAlertParams): string {
 }
 
 /**
+ * Telegram Bot API sendMessage text (Asia/Manila time, emoji per level).
+ */
+export function buildTelegramAlert(params: AlertMessageParams): string {
+  const time = formatManilaDateTime(params.recordedAt);
+  const place = params.location ? ` (${params.location})` : "";
+  const emoji = statusEmoji(params.status);
+  const headline = eventHeadline(params.status);
+  const lines = [
+    `${emoji} Bantay Ilog — ${headline}`,
+    `${params.deviceName}${place}`,
+  ];
+
+  if (params.status === "ALL_CLEAR" || params.status === "NORMAL") {
+    lines.push(`Water level back to normal: ${params.waterLevelCm.toFixed(1)} cm`);
+  } else {
+    lines.push(`Water level: ${params.waterLevelCm.toFixed(1)} cm`);
+    lines.push(`Threshold: ${params.thresholdCm} cm`);
+  }
+
+  if (params.distanceCm != null && Number.isFinite(params.distanceCm)) {
+    lines.push(`Distance to surface: ${params.distanceCm.toFixed(1)} cm`);
+  }
+
+  lines.push(`Time: ${time}`);
+
+  const dash = resolveDashboardUrl(params);
+  if (dash) lines.push(`Dashboard: ${dash}`);
+
+  return lines.join("\n");
+}
+
+/**
+ * Semaphore SMS body — keep under 160 characters where possible.
+ * Do not start with the word "TEST" (Semaphore silently drops those).
+ */
+export function buildSmsAlert(params: AlertMessageParams): string {
+  const time = formatManilaDateTime(params.recordedAt);
+  const name = params.deviceName.slice(0, 28);
+  const level = params.waterLevelCm.toFixed(0);
+  let text: string;
+
+  if (params.status === "ALL_CLEAR" || params.status === "NORMAL") {
+    text = `Bantay Ilog ALL CLEAR ${name} ${level}cm ${time}`;
+  } else {
+    const label =
+      params.status === "NEAR_WARNING"
+        ? "NEAR WARN"
+        : eventHeadline(params.status);
+    const thr = params.thresholdCm.toFixed(0);
+    text = `Bantay Ilog ${label} ${name} ${level}cm (thr ${thr}) ${time}`;
+  }
+
+  if (text.length <= 160) return text;
+  return text.slice(0, 157) + "...";
+}
+
+/**
  * Template components for Meta Cloud API.
  * Expected body placeholders (order):
  *   {{1}} device name
  *   {{2}} water level cm
- *   {{3}} status (WARNING / CRITICAL / ALL_CLEAR)
+ *   {{3}} status (NEAR_WARNING / WARNING / CRITICAL / ALL_CLEAR)
  *   {{4}} time (UTC string)
  */
 export function buildTemplateBodyParameters(
   params: WhatsAppAlertParams,
 ): Array<{ type: "text"; text: string }> {
-  const time = params.recordedAt.toISOString().replace("T", " ").slice(0, 19) + " UTC";
+  const time = utcTime(params.recordedAt);
   const status =
-    params.status === "NORMAL" ? "ALL_CLEAR" : String(params.status);
+    params.status === "NORMAL" ? "ALL_CLEAR" : eventHeadline(params.status);
 
   return [
     { type: "text", text: params.deviceName.slice(0, 60) },

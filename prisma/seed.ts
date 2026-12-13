@@ -33,6 +33,7 @@ async function main() {
       apiKeyHash: key.hash,
       apiKeyPrefix: key.prefix,
       mountingHeightCm: 400,
+      nearWarningCm: 200,
       warningCm: 250,
       criticalCm: 320,
       offlineMinutes: 15,
@@ -46,14 +47,14 @@ async function main() {
         label: "LGU Disaster Desk",
         active: true,
         whatsappEnabled: true,
-        smsEnabled: false,
+        smsEnabled: true,
       },
       {
         phoneNumber: "+639185551122",
         label: "Barangay Captain",
         active: true,
         whatsappEnabled: true,
-        smsEnabled: false,
+        smsEnabled: true,
       },
     ],
   });
@@ -64,7 +65,7 @@ async function main() {
       value: {
         timezone: "Asia/Manila",
         pollSeconds: 8,
-        alertChannels: "whatsapp",
+        alertChannels: "telegram,sms",
       },
     },
   });
@@ -107,6 +108,36 @@ async function main() {
 
   await prisma.alert.createMany({
     data: [
+      {
+        deviceId: device.id,
+        waterLevelCm: 205,
+        thresholdType: "NEAR_WARNING",
+        thresholdCm: 200,
+        recipientPhone: "-1001234567890",
+        status: "SENT",
+        source: "SERVER",
+        channel: "TELEGRAM",
+        message: "NEAR_WARNING: 205.0 cm",
+        providerMessageId: "dry-run-tg-seed-1",
+        requestPayload: JSON.stringify({
+          chat_id: "-1001234567890",
+          text: "Bantay Ilog — NEAR WARNING",
+        }),
+        createdAt: new Date(now - 4 * 60 * 60 * 1000),
+      },
+      {
+        deviceId: device.id,
+        waterLevelCm: 255,
+        thresholdType: "WARNING",
+        thresholdCm: 250,
+        recipientPhone: "+639171234567",
+        status: "SENT",
+        source: "SERVER",
+        channel: "SMS",
+        message: "WARNING: 255.0 cm",
+        providerMessageId: "dry-run-sms-seed-1",
+        createdAt: new Date(now - 3 * 60 * 60 * 1000),
+      },
       {
         deviceId: device.id,
         waterLevelCm: 255,

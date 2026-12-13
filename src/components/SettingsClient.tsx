@@ -9,6 +9,7 @@ type Device = {
   location: string | null;
   apiKeyPrefix: string;
   mountingHeightCm: number;
+  nearWarningCm: number;
   warningCm: number;
   criticalCm: number;
   offlineMinutes: number;
@@ -26,28 +27,53 @@ type Recipient = {
   smsEnabled: boolean;
 };
 
-type WhatsAppStatus = {
-  channelEnabled: boolean;
-  status: "configured" | "dry-run" | "missing" | "disabled";
-  apiVersion: string;
-  phoneNumberIdSet: boolean;
-  tokenSet: boolean;
-  dryRun: boolean;
-  messageMode: "template" | "text";
-  templateName: string | null;
-  templateLang: string;
+type ChannelStatus = "configured" | "dry-run" | "missing" | "disabled";
+
+type AlertsStatus = {
+  channels: string[];
+  telegram: {
+    channelEnabled: boolean;
+    status: ChannelStatus;
+    botTokenSet: boolean;
+    chatIdCount: number;
+    dryRun: boolean;
+  };
+  sms: {
+    channelEnabled: boolean;
+    status: ChannelStatus;
+    apiKeySet: boolean;
+    senderNameSet: boolean;
+    dryRun: boolean;
+    activeRecipientCount: number;
+    deviceIngest: boolean;
+  };
+  whatsapp: {
+    channelEnabled: boolean;
+    status: ChannelStatus;
+    apiVersion: string;
+    phoneNumberIdSet: boolean;
+    tokenSet: boolean;
+    dryRun: boolean;
+    messageMode: "template" | "text";
+    templateName: string | null;
+    templateLang: string;
+    activeRecipientCount: number;
+  };
 };
+
+type TestChannel = "telegram" | "sms" | "whatsapp";
 
 export function SettingsClient() {
   const [devices, setDevices] = useState<Device[]>([]);
   const [recipients, setRecipients] = useState<Recipient[]>([]);
-  const [waStatus, setWaStatus] = useState<WhatsAppStatus | null>(null);
+  const [alertsStatus, setAlertsStatus] = useState<AlertsStatus | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [newKey, setNewKey] = useState<string | null>(null);
   const [phone, setPhone] = useState("");
   const [phoneLabel, setPhoneLabel] = useState("");
   const [whatsappEnabled, setWhatsappEnabled] = useState(true);
-  const [testingWa, setTestingWa] = useState(false);
+  const [smsEnabled, setSmsEnabled] = useState(true);
+  const [testing, setTesting] = useState<TestChannel | null>(null);
   const [newDevice, setNewDevice] = useState({
     deviceId: "",
     name: "",
@@ -55,17 +81,17 @@ export function SettingsClient() {
   });
 
   const refresh = useCallback(async () => {
-    const [dRes, rRes, wRes] = await Promise.all([
+    const [dRes, rRes, aRes] = await Promise.all([
       fetch("/api/devices", { cache: "no-store" }),
       fetch("/api/recipients", { cache: "no-store" }),
-      fetch("/api/whatsapp/status", { cache: "no-store" }),
+      fetch("/api/alerts/status", { cache: "no-store" }),
     ]);
     const dJson = await dRes.json();
     const rJson = await rRes.json();
-    const wJson = await wRes.json();
+    const aJson = await aRes.json();
     if (dRes.ok) setDevices(dJson.devices);
     if (rRes.ok) setRecipients(rJson.recipients);
-    if (wRes.ok) setWaStatus(wJson);
+    if (aRes.ok) setAlertsStatus(aJson);
   }, []);
 
   useEffect(() => {
@@ -75,6 +101,25 @@ export function SettingsClient() {
   async function saveDevice(device: Device, e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = new FormData(e.currentTarget);
+    const nearRaw = String(form.get("nearWarningCm") ?? "").trim();
+    const warningCm = Number(form.get("warningCm"));
+    const criticalCm = Number(form.get("criticalCm"));
+    const nearWarningCm = nearRaw === "" ? null : Number(nearRaw);
+
+    if (
+      nearWarningCm != null &&
+      !(nearWarningCm < warningCm && warningCm < criticalCm)
+    ) {
+      setMessage(
+        "nearWarningCm must be less than warningCm, which must be less than criticalCm",
+      );
+      return;
+    }
+    if (!(warningCm < criticalCm)) {
+      setMessage("warningCm must be less than criticalCm");
+      return;
+    }
+
     const res = await fetch(`/api/devices/${device.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -82,8 +127,9 @@ export function SettingsClient() {
         name: String(form.get("name") || device.name),
         location: String(form.get("location") || "") || null,
         mountingHeightCm: Number(form.get("mountingHeightCm")),
-        warningCm: Number(form.get("warningCm")),
-        criticalCm: Number(form.get("criticalCm")),
+        nearWarningCm,
+        warningCm,
+        criticalCm,
         offlineMinutes: Number(form.get("offlineMinutes")),
       }),
     });
@@ -135,7 +181,7 @@ export function SettingsClient() {
         phoneNumber: phone,
         label: phoneLabel || undefined,
         whatsappEnabled,
-        smsEnabled: false,
+        smsEnabled,
       }),
     });
     const json = await res.json();
@@ -146,15 +192,19 @@ export function SettingsClient() {
     setPhone("");
     setPhoneLabel("");
     setWhatsappEnabled(true);
-    setMessage("WhatsApp recipient added.");
+    setSmsEnabled(true);
+    setMessage("Recipient added.");
     await refresh();
   }
 
-  async function toggleWhatsApp(id: string, enabled: boolean) {
+  async function patchRecipient(
+    id: string,
+    data: { whatsappEnabled?: boolean; smsEnabled?: boolean },
+  ) {
     const res = await fetch(`/api/recipients/${id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ whatsappEnabled: enabled }),
+      body: JSON.stringify(data),
     });
     if (!res.ok) {
       const json = await res.json();
@@ -175,37 +225,34 @@ export function SettingsClient() {
     await refresh();
   }
 
-  async function sendTestWhatsApp(recipientId?: string) {
-    setTestingWa(true);
+  async function sendTestAlert(channel: TestChannel, recipientId?: string) {
+    setTesting(channel);
     try {
       const res = await fetch("/api/alerts/test", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(recipientId ? { recipientId } : {}),
+        body: JSON.stringify(recipientId ? { channel, recipientId } : { channel }),
       });
       const json = await res.json();
       if (!res.ok) {
         setMessage(json.error ?? "Test send failed");
         return;
       }
+      const label =
+        channel === "sms"
+          ? "SMS"
+          : channel === "telegram"
+            ? "Telegram"
+            : "WhatsApp";
       setMessage(
         json.dryRun
-          ? `Dry-run WhatsApp OK (${json.providerMessageId}). Check Alert history for payload.`
-          : `WhatsApp test ${json.status}${json.providerMessageId ? ` · ${json.providerMessageId}` : ""}`,
+          ? `Dry-run ${label} OK (${json.providerMessageId}). Check Alert history for payload.`
+          : `${label} test ${json.status}${json.providerMessageId ? ` · ${json.providerMessageId}` : ""}`,
       );
     } finally {
-      setTestingWa(false);
+      setTesting(null);
     }
   }
-
-  const statusLabel =
-    waStatus?.status === "dry-run"
-      ? "Dry-run (no Meta credentials needed)"
-      : waStatus?.status === "configured"
-        ? "Configured"
-        : waStatus?.status === "missing"
-          ? "Missing credentials"
-          : "Unknown";
 
   return (
     <div className="space-y-8">
@@ -214,8 +261,8 @@ export function SettingsClient() {
           Settings
         </h1>
         <p className="mt-1 text-[var(--text-muted)]">
-          Thresholds, WhatsApp recipients, and device API keys. Alerts are sent
-          by the server (not SMS from the ESP32).
+          Thresholds, alert channels, recipients, and device API keys. Alerts are
+          sent by the server when the water level steps up.
         </p>
       </div>
 
@@ -242,62 +289,72 @@ export function SettingsClient() {
         </div>
       ) : null}
 
-      <section className="panel space-y-4 p-5">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h2 className="font-[family-name:var(--font-display)] text-xl">
-              WhatsApp Cloud API
-            </h2>
-            <p className="mt-1 text-sm text-[var(--text-muted)]">
-              Meta Business Cloud API status for server-side river alerts.
-            </p>
-          </div>
-          <span
-            className={`rounded-full border px-3 py-1 text-xs font-semibold ${
-              waStatus?.status === "configured" || waStatus?.status === "dry-run"
-                ? "border-[var(--normal)]/40 text-[var(--normal)]"
-                : "border-[var(--warning)]/40 text-[var(--warning)]"
-            }`}
-          >
-            {statusLabel}
-          </span>
+      <section className="space-y-4">
+        <div>
+          <h2 className="font-[family-name:var(--font-display)] text-xl">
+            Alert channels
+          </h2>
+          <p className="mt-1 text-sm text-[var(--text-muted)]">
+            Selected via{" "}
+            <code className="font-mono text-xs">ALERT_CHANNELS</code>
+            {alertsStatus
+              ? `: ${alertsStatus.channels.length ? alertsStatus.channels.join(", ") : "none"}`
+              : ""}
+            . Secrets are never shown here.
+          </p>
         </div>
-        {waStatus ? (
-          <dl className="grid gap-2 text-sm sm:grid-cols-2">
-            <div>
-              <dt className="text-[var(--text-muted)]">Channel</dt>
-              <dd>{waStatus.channelEnabled ? "whatsapp enabled" : "disabled"}</dd>
-            </div>
-            <div>
-              <dt className="text-[var(--text-muted)]">Mode</dt>
-              <dd>
-                {waStatus.messageMode}
-                {waStatus.templateName ? ` · ${waStatus.templateName}` : ""}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-[var(--text-muted)]">API version</dt>
-              <dd>{waStatus.apiVersion}</dd>
-            </div>
-            <div>
-              <dt className="text-[var(--text-muted)]">Credentials</dt>
-              <dd>
-                token {waStatus.tokenSet ? "set" : "missing"} · phone number id{" "}
-                {waStatus.phoneNumberIdSet ? "set" : "missing"}
-              </dd>
-            </div>
-          </dl>
-        ) : (
-          <p className="text-sm text-[var(--text-muted)]">Loading status…</p>
-        )}
-        <button
-          type="button"
-          className="btn btn-primary"
-          disabled={testingWa}
-          onClick={() => void sendTestWhatsApp()}
-        >
-          {testingWa ? "Sending…" : "Send test WhatsApp message"}
-        </button>
+        <div className="grid gap-4 lg:grid-cols-3">
+          <ChannelCard
+            title="Telegram"
+            status={alertsStatus?.telegram.status ?? "missing"}
+            enabled={alertsStatus?.telegram.channelEnabled ?? false}
+            lines={
+              alertsStatus
+                ? [
+                    `Bot token ${alertsStatus.telegram.botTokenSet ? "set" : "missing"}`,
+                    `${alertsStatus.telegram.chatIdCount} chat id(s)`,
+                    alertsStatus.telegram.dryRun ? "Dry-run on" : "Live send",
+                  ]
+                : ["Loading…"]
+            }
+            testing={testing === "telegram"}
+            onTest={() => void sendTestAlert("telegram")}
+          />
+          <ChannelCard
+            title="SMS (Semaphore)"
+            status={alertsStatus?.sms.status ?? "missing"}
+            enabled={alertsStatus?.sms.channelEnabled ?? false}
+            lines={
+              alertsStatus
+                ? [
+                    `API key ${alertsStatus.sms.apiKeySet ? "set" : "missing"}`,
+                    `Sender name ${alertsStatus.sms.senderNameSet ? "set" : "not set"}`,
+                    `${alertsStatus.sms.activeRecipientCount} SMS recipient(s)`,
+                    alertsStatus.sms.dryRun ? "Dry-run on" : "Live send",
+                  ]
+                : ["Loading…"]
+            }
+            testing={testing === "sms"}
+            onTest={() => void sendTestAlert("sms")}
+          />
+          <ChannelCard
+            title="WhatsApp"
+            status={alertsStatus?.whatsapp.status ?? "missing"}
+            enabled={alertsStatus?.whatsapp.channelEnabled ?? false}
+            lines={
+              alertsStatus
+                ? [
+                    `token ${alertsStatus.whatsapp.tokenSet ? "set" : "missing"} · phone id ${alertsStatus.whatsapp.phoneNumberIdSet ? "set" : "missing"}`,
+                    `${alertsStatus.whatsapp.messageMode}${alertsStatus.whatsapp.templateName ? ` · ${alertsStatus.whatsapp.templateName}` : ""}`,
+                    `${alertsStatus.whatsapp.activeRecipientCount} WhatsApp recipient(s)`,
+                    alertsStatus.whatsapp.dryRun ? "Dry-run on" : "Live send",
+                  ]
+                : ["Loading…"]
+            }
+            testing={testing === "whatsapp"}
+            onTest={() => void sendTestAlert("whatsapp")}
+          />
+        </div>
       </section>
 
       <section className="space-y-4">
@@ -342,6 +399,14 @@ export function SettingsClient() {
               defaultValue={String(device.offlineMinutes)}
             />
             <Field
+              label="Near-warning threshold (cm)"
+              name="nearWarningCm"
+              type="number"
+              step="0.1"
+              defaultValue={String(device.nearWarningCm)}
+              hint="Amber band. Leave blank to use 80% of warning."
+            />
+            <Field
               label="Warning threshold (cm)"
               name="warningCm"
               type="number"
@@ -355,6 +420,9 @@ export function SettingsClient() {
               step="0.1"
               defaultValue={String(device.criticalCm)}
             />
+            <p className="sm:col-span-2 text-xs text-[var(--text-muted)]">
+              Order required: near warning &lt; warning &lt; critical.
+            </p>
             <div className="sm:col-span-2 flex flex-wrap gap-2">
               <button type="submit" className="btn btn-primary">
                 Save thresholds
@@ -409,11 +477,13 @@ export function SettingsClient() {
 
       <section className="space-y-4">
         <h2 className="font-[family-name:var(--font-display)] text-xl">
-          WhatsApp recipients
+          Recipients
         </h2>
         <p className="text-sm text-[var(--text-muted)]">
-          E.164 Philippine mobiles: +639XXXXXXXXX (09XXXXXXXXX accepted). These
-          numbers receive server-side WhatsApp alerts on threshold crossings.
+          E.164 Philippine mobiles: +639XXXXXXXXX (09XXXXXXXXX accepted). Toggle
+          SMS and WhatsApp per number. Telegram uses{" "}
+          <code className="font-mono text-xs">TELEGRAM_CHAT_IDS</code>, not this
+          list.
         </p>
         <ul className="panel divide-y divide-[var(--line)]">
           {recipients.map((r) => (
@@ -425,24 +495,44 @@ export function SettingsClient() {
                 <div className="font-mono">{r.phoneNumber}</div>
                 <div className="text-sm text-[var(--text-muted)]">
                   {r.label ?? "No label"} · {r.active ? "active" : "inactive"} ·
-                  WhatsApp {r.whatsappEnabled ? "on" : "off"}
-                  {r.smsEnabled ? " · SMS on (legacy)" : ""}
+                  SMS {r.smsEnabled ? "on" : "off"} · WhatsApp{" "}
+                  {r.whatsappEnabled ? "on" : "off"}
                 </div>
               </div>
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
                   className="btn btn-ghost"
-                  onClick={() => void toggleWhatsApp(r.id, !r.whatsappEnabled)}
+                  onClick={() =>
+                    void patchRecipient(r.id, { smsEnabled: !r.smsEnabled })
+                  }
+                >
+                  {r.smsEnabled ? "Disable SMS" : "Enable SMS"}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  onClick={() =>
+                    void patchRecipient(r.id, {
+                      whatsappEnabled: !r.whatsappEnabled,
+                    })
+                  }
                 >
                   {r.whatsappEnabled ? "Disable WhatsApp" : "Enable WhatsApp"}
                 </button>
                 <button
                   type="button"
                   className="btn btn-ghost"
-                  onClick={() => void sendTestWhatsApp(r.id)}
+                  onClick={() => void sendTestAlert("sms", r.id)}
                 >
-                  Test
+                  Test SMS
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  onClick={() => void sendTestAlert("whatsapp", r.id)}
+                >
+                  Test WhatsApp
                 </button>
                 <button
                   type="button"
@@ -456,12 +546,12 @@ export function SettingsClient() {
           ))}
         </ul>
         <form
-          className="panel grid gap-3 p-5 sm:grid-cols-[1fr_1fr_auto_auto]"
+          className="panel grid gap-3 p-5 sm:grid-cols-[1fr_1fr_auto_auto_auto]"
           onSubmit={(e) => void addRecipient(e)}
         >
           <input
             className="input"
-            placeholder="WhatsApp number +639171234567"
+            placeholder="Mobile +639171234567"
             value={phone}
             onChange={(e) => setPhone(e.target.value)}
             required
@@ -472,6 +562,14 @@ export function SettingsClient() {
             value={phoneLabel}
             onChange={(e) => setPhoneLabel(e.target.value)}
           />
+          <label className="flex items-center gap-2 text-sm text-[var(--text-muted)]">
+            <input
+              type="checkbox"
+              checked={smsEnabled}
+              onChange={(e) => setSmsEnabled(e.target.checked)}
+            />
+            SMS
+          </label>
           <label className="flex items-center gap-2 text-sm text-[var(--text-muted)]">
             <input
               type="checkbox"
@@ -489,6 +587,64 @@ export function SettingsClient() {
   );
 }
 
+function ChannelCard({
+  title,
+  status,
+  enabled,
+  lines,
+  testing,
+  onTest,
+}: {
+  title: string;
+  status: ChannelStatus;
+  enabled: boolean;
+  lines: string[];
+  testing: boolean;
+  onTest: () => void;
+}) {
+  const label =
+    status === "dry-run"
+      ? "Dry-run"
+      : status === "configured"
+        ? "Configured"
+        : status === "disabled"
+          ? "Disabled"
+          : "Missing credentials";
+  const ok = status === "configured" || status === "dry-run";
+  return (
+    <div className="panel flex flex-col gap-3 p-5">
+      <div className="flex items-start justify-between gap-2">
+        <h3 className="font-semibold">{title}</h3>
+        <span
+          className={`rounded-full border px-3 py-1 text-xs font-semibold ${
+            ok
+              ? "border-[var(--normal)]/40 text-[var(--normal)]"
+              : "border-[var(--warning)]/40 text-[var(--warning)]"
+          }`}
+        >
+          {label}
+        </span>
+      </div>
+      <p className="text-xs text-[var(--text-muted)]">
+        {enabled ? "In ALERT_CHANNELS" : "Not selected in ALERT_CHANNELS"}
+      </p>
+      <ul className="space-y-1 text-sm text-[var(--text-muted)]">
+        {lines.map((line) => (
+          <li key={line}>{line}</li>
+        ))}
+      </ul>
+      <button
+        type="button"
+        className="btn btn-primary mt-auto w-fit"
+        disabled={testing || !enabled}
+        onClick={onTest}
+      >
+        {testing ? "Sending…" : "Send test alert"}
+      </button>
+    </div>
+  );
+}
+
 function Field({
   label,
   name,
@@ -496,6 +652,7 @@ function Field({
   type = "text",
   step,
   disabled,
+  hint,
 }: {
   label: string;
   name: string;
@@ -503,6 +660,7 @@ function Field({
   type?: string;
   step?: string;
   disabled?: boolean;
+  hint?: string;
 }) {
   return (
     <label className="block text-sm">
@@ -515,6 +673,9 @@ function Field({
         defaultValue={defaultValue}
         disabled={disabled}
       />
+      {hint ? (
+        <span className="mt-1 block text-xs text-[var(--text-muted)]">{hint}</span>
+      ) : null}
     </label>
   );
 }

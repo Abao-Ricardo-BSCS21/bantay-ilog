@@ -12,6 +12,7 @@ type ReadingsResponse = {
     deviceId: string;
     name: string;
     location: string | null;
+    nearWarningCm: number;
     warningCm: number;
     criticalCm: number;
     mountingHeightCm: number;
@@ -127,6 +128,7 @@ export function DashboardClient() {
       <div className="animate-rise-delay">
         <WaterLevelGauge
           waterLevelCm={data.latest?.waterLevelCm ?? null}
+          nearWarningCm={data.device.nearWarningCm}
           warningCm={data.device.warningCm}
           criticalCm={data.device.criticalCm}
           status={status}
@@ -193,6 +195,7 @@ export function DashboardClient() {
         ) : (
           <TrendChart
             data={data.history}
+            nearWarningCm={data.device.nearWarningCm}
             warningCm={data.device.warningCm}
             criticalCm={data.device.criticalCm}
             range={range}

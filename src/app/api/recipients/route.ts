@@ -38,7 +38,7 @@ export async function POST(req: Request) {
         phoneNumber: phone,
         label: body.label,
         whatsappEnabled: body.whatsappEnabled ?? true,
-        smsEnabled: body.smsEnabled ?? false,
+        smsEnabled: body.smsEnabled ?? true,
       },
     });
 
