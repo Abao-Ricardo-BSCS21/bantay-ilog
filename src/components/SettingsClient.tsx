@@ -2,6 +2,13 @@
 
 import { FormEvent, useCallback, useEffect, useState } from "react";
 
+type StatusUpdateMinLevel =
+  | "NORMAL"
+  | "WARNING_1"
+  | "WARNING_2"
+  | "WARNING_3"
+  | "CRITICAL";
+
 type Device = {
   id: string;
   deviceId: string;
@@ -14,6 +21,9 @@ type Device = {
   warning3Cm: number;
   criticalCm: number;
   offlineMinutes: number;
+  statusUpdatesEnabled: boolean;
+  statusUpdateIntervalMinutes: number;
+  statusUpdateMinLevel: StatusUpdateMinLevel;
   active: boolean;
   connectivity: { online: boolean };
   latestWaterLevelCm: number | null;
@@ -132,6 +142,13 @@ export function SettingsClient() {
         warning3Cm,
         criticalCm,
         offlineMinutes: Number(form.get("offlineMinutes")),
+        statusUpdatesEnabled: form.get("statusUpdatesEnabled") === "on",
+        statusUpdateIntervalMinutes: Number(
+          form.get("statusUpdateIntervalMinutes"),
+        ),
+        statusUpdateMinLevel: String(
+          form.get("statusUpdateMinLevel") || "NORMAL",
+        ) as StatusUpdateMinLevel,
       }),
     });
     const json = await res.json();
@@ -430,9 +447,54 @@ export function SettingsClient() {
             <p className="sm:col-span-2 text-xs text-[var(--text-muted)]">
               Order required: Warning L1 &lt; L2 &lt; L3 &lt; Critical.
             </p>
+            <div className="sm:col-span-2 border-t border-[var(--line)] pt-3">
+              <h3 className="mb-2 text-sm font-semibold">
+                Telegram periodic status
+              </h3>
+              <p className="mb-3 text-xs text-[var(--text-muted)]">
+                Compact Telegram-only updates (never SMS/WhatsApp). Normal
+                updates are silent; W1+ notify. Does not flood Alert history.
+                Set <code>TELEGRAM_STATUS_UPDATES=false</code> to disable
+                globally.
+              </p>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    name="statusUpdatesEnabled"
+                    defaultChecked={device.statusUpdatesEnabled !== false}
+                  />
+                  Enable status updates
+                </label>
+                <Field
+                  label="Interval (minutes)"
+                  name="statusUpdateIntervalMinutes"
+                  type="number"
+                  defaultValue={String(
+                    device.statusUpdateIntervalMinutes ?? 1,
+                  )}
+                />
+                <label className="block text-sm sm:col-span-2">
+                  <span className="mb-1.5 block text-[var(--text-muted)]">
+                    Minimum level to send
+                  </span>
+                  <select
+                    className="input"
+                    name="statusUpdateMinLevel"
+                    defaultValue={device.statusUpdateMinLevel ?? "NORMAL"}
+                  >
+                    <option value="NORMAL">Normal (always)</option>
+                    <option value="WARNING_1">Warning Level 1+</option>
+                    <option value="WARNING_2">Warning Level 2+</option>
+                    <option value="WARNING_3">Warning Level 3+</option>
+                    <option value="CRITICAL">Critical only</option>
+                  </select>
+                </label>
+              </div>
+            </div>
             <div className="sm:col-span-2 flex flex-wrap gap-2">
               <button type="submit" className="btn btn-primary">
-                Save thresholds
+                Save device settings
               </button>
               <button
                 type="button"

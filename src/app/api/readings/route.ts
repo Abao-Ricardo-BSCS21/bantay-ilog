@@ -1,4 +1,9 @@
 import { dispatchThresholdAlerts } from "@/lib/alerts";
+import {
+  checkAndNotifyOfflineDevices,
+  maybeSendBackOnlineNotice,
+  maybeSendPeriodicStatusUpdate,
+} from "@/lib/alerts/status-updates";
 import { requireAdminSession } from "@/lib/auth";
 import { authenticateDevice } from "@/lib/device-auth";
 import { handleRouteError, jsonError, jsonOk } from "@/lib/http";
@@ -39,6 +44,27 @@ export async function POST(req: NextRequest) {
       recordedAt,
     );
 
+    // Connectivity + periodic Telegram status (never SMS/WhatsApp; not Alert rows)
+    let statusUpdateSent = false;
+    let backOnlineSent = false;
+    try {
+      backOnlineSent = await maybeSendBackOnlineNotice(device, {
+        waterLevelCm: body.waterLevelCm,
+        recordedAt,
+      });
+      statusUpdateSent = await maybeSendPeriodicStatusUpdate(device, {
+        waterLevelCm: body.waterLevelCm,
+        distanceCm: body.distanceCm,
+        recordedAt,
+      });
+      // Opportunistic offline scan for other devices (dashboard may also poll)
+      void checkAndNotifyOfflineDevices().catch((err) =>
+        console.error("[telegram:status] offline scan error", err),
+      );
+    } catch (err) {
+      console.error("[telegram:status] status update error", err);
+    }
+
     return jsonOk(
       {
         ok: true,
@@ -47,6 +73,8 @@ export async function POST(req: NextRequest) {
         alertsCreated: dispatch.alertsCreated,
         alertEvent: dispatch.event,
         previousStatus: dispatch.previousStatus,
+        statusUpdateSent,
+        backOnlineSent,
       },
       { status: 201 },
     );
@@ -94,6 +122,11 @@ export async function GET(req: NextRequest) {
       }),
     ]);
 
+    // Dashboard poll is a natural place to detect offline devices
+    void checkAndNotifyOfflineDevices().catch((err) =>
+      console.error("[telegram:status] offline scan error", err),
+    );
+
     return jsonOk({
       device: {
         id: device.id,
@@ -106,6 +139,9 @@ export async function GET(req: NextRequest) {
         criticalCm: device.criticalCm,
         mountingHeightCm: device.mountingHeightCm,
         offlineMinutes: device.offlineMinutes,
+        statusUpdatesEnabled: device.statusUpdatesEnabled,
+        statusUpdateIntervalMinutes: device.statusUpdateIntervalMinutes,
+        statusUpdateMinLevel: device.statusUpdateMinLevel,
       },
       latest: latest
         ? {

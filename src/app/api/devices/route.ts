@@ -33,6 +33,9 @@ export async function GET() {
           warning3Cm: d.warning3Cm,
           criticalCm: d.criticalCm,
           offlineMinutes: d.offlineMinutes,
+          statusUpdatesEnabled: d.statusUpdatesEnabled,
+          statusUpdateIntervalMinutes: d.statusUpdateIntervalMinutes,
+          statusUpdateMinLevel: d.statusUpdateMinLevel,
           active: d.active,
           createdAt: d.createdAt.toISOString(),
           connectivity: deviceOnlineStatus(latest, d.offlineMinutes),
@@ -66,6 +69,9 @@ export async function POST(req: Request) {
         warning3Cm: thresholds.warning3Cm,
         criticalCm: thresholds.criticalCm,
         offlineMinutes: body.offlineMinutes ?? 15,
+        statusUpdatesEnabled: body.statusUpdatesEnabled ?? true,
+        statusUpdateIntervalMinutes: body.statusUpdateIntervalMinutes ?? 1,
+        statusUpdateMinLevel: body.statusUpdateMinLevel ?? "NORMAL",
       },
     });
 

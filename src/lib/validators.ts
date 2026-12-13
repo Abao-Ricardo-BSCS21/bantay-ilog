@@ -27,6 +27,14 @@ export const alertIngestSchema = z.object({
 
 const cm = z.number().finite().min(0).max(2000);
 
+const statusUpdateMinLevel = z.enum([
+  "NORMAL",
+  "WARNING_1",
+  "WARNING_2",
+  "WARNING_3",
+  "CRITICAL",
+]);
+
 export const deviceCreateSchema = z.object({
   deviceId: z
     .string()
@@ -41,6 +49,9 @@ export const deviceCreateSchema = z.object({
   warning3Cm: cm.optional(),
   criticalCm: cm.optional(),
   offlineMinutes: z.number().int().min(1).max(1440).optional(),
+  statusUpdatesEnabled: z.boolean().optional(),
+  statusUpdateIntervalMinutes: z.number().int().min(1).max(1440).optional(),
+  statusUpdateMinLevel: statusUpdateMinLevel.optional(),
 });
 
 export const deviceUpdateSchema = z.object({
@@ -52,6 +63,9 @@ export const deviceUpdateSchema = z.object({
   warning3Cm: cm.optional(),
   criticalCm: cm.optional(),
   offlineMinutes: z.number().int().min(1).max(1440).optional(),
+  statusUpdatesEnabled: z.boolean().optional(),
+  statusUpdateIntervalMinutes: z.number().int().min(1).max(1440).optional(),
+  statusUpdateMinLevel: statusUpdateMinLevel.optional(),
   active: z.boolean().optional(),
 });
 

@@ -23,6 +23,16 @@ model Device {
   warning3Cm       Float      @default(285)
   criticalCm       Float      @default(320)
   offlineMinutes   Int        @default(15)
+  /// Periodic Telegram status updates (not SMS/WhatsApp)
+  statusUpdatesEnabled         Boolean             @default(true)
+  /// Minutes between Telegram status updates (1–1440)
+  statusUpdateIntervalMinutes  Int                 @default(1)
+  /// Only send status updates at or above this level (NORMAL = always)
+  statusUpdateMinLevel         StatusUpdateMinLevel @default(NORMAL)
+  /// Last successful claim of a periodic status update slot
+  lastStatusUpdateAt           DateTime?
+  /// True after a Telegram offline notice until back-online is sent
+  offlineNotified              Boolean             @default(false)
   active           Boolean    @default(true)
   createdAt        DateTime   @default(now())
   updatedAt        DateTime   @updatedAt
@@ -102,6 +112,15 @@ enum ThresholdType {
   WARNING_3
   CRITICAL
   ALL_CLEAR
+}
+
+/// Minimum water-level band for periodic Telegram status updates
+enum StatusUpdateMinLevel {
+  NORMAL
+  WARNING_1
+  WARNING_2
+  WARNING_3
+  CRITICAL
 }
 
 enum AlertStatus {

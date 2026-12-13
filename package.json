@@ -13,7 +13,7 @@
     "db:studio": "prisma studio",
     "postinstall": "prisma generate",
     "simulate": "node scripts/simulate-device.mjs",
-    "test": "tsx --test src/lib/alerts/payload.test.ts",
+    "test": "tsx --test src/lib/alerts/payload.test.ts src/lib/alerts/status-updates.test.ts",
     "typecheck": "tsc --noEmit"
   },
   "prisma": {
